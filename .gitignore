@@ -25,3 +25,9 @@ dist-ssr
 _redirects
 public/_redirects
 dist/_redirects
+
+# AI Agent Tooling & Generated Context Artifacts
+.ai-tools/
+.vitest/
+.env.local
+.env.*.local

@@ -6,6 +6,7 @@ import { getRecentSymbols, SYMBOL_CATALOG } from '../../../../../utils/equationP
 import { insertSymbolAtSelection } from './equation_subTab/common/mathUtils';
 import { SymbolPickerDialog, SymbolDialogTab } from './SymbolPickerDialog';
 import { computeAnchoredPopover } from '../../../../../utils/viewportPosition';
+import { announceSmartMenuOpen, subscribeSmartMenuOpen } from '../../../../../utils/smartMenuCoordinator';
 
 export const SymbolTool: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -67,11 +68,25 @@ export const SymbolTool: React.FC = () => {
 
   useEffect(() => {
     if (!isMenuOpen) return;
+    announceSmartMenuOpen('insert-symbol-menu', triggerRef.current);
+    const unsub = subscribeSmartMenuOpen('insert-symbol-menu', () => setIsMenuOpen(false), true);
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsMenuOpen(false);
     };
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      setIsMenuOpen(false);
+    };
     window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => {
+      unsub();
+      window.removeEventListener('keydown', handleEsc);
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+    };
   }, [isMenuOpen]);
 
   const handleQuickInsert = (sym: string) => {
@@ -98,18 +113,19 @@ export const SymbolTool: React.FC = () => {
         label="Symbol"
         onClick={toggleMenu}
         hasArrow
-        active={isMenuOpen}
+        expanded={isMenuOpen}
         title="Insert Symbol or Open Symbol Library"
       />
 
       {isMenuOpen &&
         typeof document !== 'undefined' &&
         createPortal(
-          <>
-            <div className="fixed inset-0 z-[9990]" onClick={() => setIsMenuOpen(false)} />
             <div
               ref={menuRef}
-              className="fixed z-[9991] w-[272px] max-w-[calc(100vw-16px)] overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 overscroll-contain"
+              role="menu"
+              data-smart-menu-id="insert-symbol-menu"
+              aria-label="Frequently Used Symbols"
+              className="fixed z-[9991] w-[272px] max-w-[calc(100vw-16px)] overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 overscroll-contain animate-in fade-in zoom-in-95 duration-100"
               style={menuStyle}
               onClick={(e) => e.stopPropagation()}
             >
@@ -155,8 +171,7 @@ export const SymbolTool: React.FC = () => {
                   <span>Special Characters...</span>
                 </button>
               </div>
-            </div>
-          </>,
+            </div>,
           document.body
         )}
 

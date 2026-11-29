@@ -1103,7 +1103,7 @@ function renderSectionElement(el: SectionElement): string {
             .replace(/"/g, '&quot;');
           const mode = child.displayMode === 'block' ? 'block' : 'inline';
           const justAttr = mode === 'block' ? ` data-justification="${child.justification || 'center'}"` : '';
-          return `<span class="equation-wrapper" data-display="${mode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="manual" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>`;
+          return `<span class="equation-wrapper" data-display="${mode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="auto" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>`;
         }
         if (child.type === 'image') {
           const imgStyles = styleRecordToString(child.style);
@@ -1171,7 +1171,7 @@ function renderSectionElement(el: SectionElement): string {
       const mode = el.displayMode === 'inline' ? 'inline' : 'block';
       const just = el.justification || 'center';
       const justAttr = mode === 'block' ? ` data-justification="${just}"` : '';
-      return `<p style="text-align: ${just};"${idAttr}><span class="equation-wrapper" data-display="${mode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="manual" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span></p>`;
+      return `<p style="text-align: ${just};"${idAttr}><span class="equation-wrapper" data-display="${mode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="auto" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span></p>`;
     }
 
     case 'pageBreak': {

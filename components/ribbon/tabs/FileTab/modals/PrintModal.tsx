@@ -1,5 +1,5 @@
 
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   FileText, FileType, Printer, ChevronDown, 
@@ -19,11 +19,15 @@ import { generatePdfPrint, calculatePrintMargins } from '../../../../../utils/pr
 import TurndownService from 'turndown';
 import { htmlToJSONDocument } from '../../../../../utils/documentModel';
 import { computeAnchoredPopover } from '../../../../../utils/viewportPosition';
+import { announceSmartMenuOpen, subscribeSmartMenuOpen } from '../../../../../utils/smartMenuCoordinator';
 
 // --- UI Components ---
 
-const PrintSelect = ({ label, value, onChange, options, icon: Icon, disabled, className = "" }: any) => {
+export const PrintSelect = ({ label, value, onChange, options, icon: Icon, disabled, className = "" }: any) => {
+    const uid = useId();
+    const menuId = `print-select-${uid}`;
     const [isOpen, setIsOpen] = useState(false);
+    const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
@@ -79,22 +83,63 @@ const PrintSelect = ({ label, value, onChange, options, icon: Icon, disabled, cl
     const toggle = (e: React.MouseEvent) => {
         e.stopPropagation();
         if (disabled) return;
-        setIsOpen(!isOpen);
+        setIsOpen((prev) => !prev);
     };
 
     const close = () => setIsOpen(false);
 
     useEffect(() => {
         if (!isOpen) return;
-        const handleOutsideClick = (e: MouseEvent) => {
+        const idx = options.findIndex((o: any) => o.value === value);
+        setHighlightedIndex(idx >= 0 ? idx : 0);
+        announceSmartMenuOpen(menuId, triggerRef.current);
+        const unsub = subscribeSmartMenuOpen(menuId, close, true);
+        const handleOutsideClick = (e: PointerEvent) => {
             const target = e.target as Node;
             if (triggerRef.current?.contains(target)) return;
             if (dropdownRef.current?.contains(target)) return;
             close();
         };
-        window.addEventListener('mousedown', handleOutsideClick);
-        return () => window.removeEventListener('mousedown', handleOutsideClick);
-    }, [isOpen]);
+        document.addEventListener('pointerdown', handleOutsideClick);
+        return () => {
+            unsub();
+            document.removeEventListener('pointerdown', handleOutsideClick);
+        };
+    }, [isOpen, menuId, options, value]);
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (disabled) return;
+        if (!isOpen) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsOpen(true);
+            }
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+            triggerRef.current?.focus();
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setHighlightedIndex((prev) => (prev + 1) % Math.max(1, options.length));
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setHighlightedIndex((prev) => (prev - 1 + options.length) % Math.max(1, options.length));
+        } else if (e.key === 'Home') {
+            e.preventDefault();
+            setHighlightedIndex(0);
+        } else if (e.key === 'End') {
+            e.preventDefault();
+            setHighlightedIndex(Math.max(0, options.length - 1));
+        } else if (e.key === 'Enter' && highlightedIndex >= 0 && options[highlightedIndex]) {
+            e.preventDefault();
+            onChange(options[highlightedIndex].value);
+            close();
+            triggerRef.current?.focus();
+        }
+    };
 
     const selectedLabel = options.find((o: any) => o.value === value)?.label || value;
 
@@ -102,7 +147,12 @@ const PrintSelect = ({ label, value, onChange, options, icon: Icon, disabled, cl
         <div className={`relative ${className}`}>
             <button
                 ref={triggerRef}
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={isOpen}
+                aria-label={label}
                 onClick={toggle}
+                onKeyDown={handleKeyDown}
                 disabled={disabled}
                 className={`w-full text-left px-4 py-3 bg-white dark:bg-slate-800 border rounded-xl transition-all shadow-sm flex items-center justify-between group ${isOpen ? 'border-blue-500 ring-2 ring-blue-500/10' : 'border-slate-200 dark:border-slate-700 hover:border-blue-400'} ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
             >
@@ -113,13 +163,17 @@ const PrintSelect = ({ label, value, onChange, options, icon: Icon, disabled, cl
                         <span className="text-sm font-medium text-slate-700 dark:text-slate-200 truncate">{selectedLabel}</span>
                     </div>
                 </div>
-                <ChevronDown size={16} className={`text-slate-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-180' : ''}`}/>
+                <ChevronDown size={16} className={`text-slate-400 transition-transform duration-200 shrink-0 ${isOpen ? 'rotate-180 text-blue-500' : ''}`}/>
             </button>
 
             {isOpen && createPortal(
                 <div 
                     ref={dropdownRef}
-                    className={`fixed z-[9999] bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-100 dark:border-slate-700 overflow-hidden animate-in fade-in duration-100 flex flex-col ${animateClass}`}
+                    role="listbox"
+                    data-smart-menu-id={menuId}
+                    aria-label={label}
+                    onKeyDown={handleKeyDown}
+                    className={`fixed z-[10060] bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-100 dark:border-slate-700 overflow-hidden animate-in fade-in duration-100 flex flex-col ${animateClass}`}
                     style={{ 
                         ...dropdownStyle,
                         opacity: dropdownStyle.top || dropdownStyle.bottom ? 1 : 0
@@ -127,11 +181,21 @@ const PrintSelect = ({ label, value, onChange, options, icon: Icon, disabled, cl
                     onClick={(e) => e.stopPropagation()}
                 >
                     <div className="overflow-y-auto p-1 scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-700">
-                        {options.map((opt: any) => (
+                        {options.map((opt: any, idx: number) => (
                             <button
                                 key={opt.value}
-                                onClick={() => { onChange(opt.value); setIsOpen(false); }}
-                                className={`w-full text-left px-3 py-2.5 text-sm rounded-lg transition-colors flex items-center justify-between ${opt.value === value ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 font-medium' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'}`}
+                                type="button"
+                                role="option"
+                                aria-selected={opt.value === value}
+                                onMouseEnter={() => setHighlightedIndex(idx)}
+                                onClick={() => { onChange(opt.value); setIsOpen(false); triggerRef.current?.focus(); }}
+                                className={`w-full text-left px-3 py-2.5 text-sm rounded-lg transition-colors flex items-center justify-between ${
+                                    opt.value === value
+                                        ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 font-medium'
+                                        : idx === highlightedIndex
+                                        ? 'bg-slate-100 dark:bg-slate-700 text-slate-900 dark:text-white'
+                                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                                }`}
                             >
                                 <span className="truncate">{opt.label}</span>
                                 {opt.value === value && <Check size={14} className="shrink-0 text-blue-600 dark:text-blue-400"/>}

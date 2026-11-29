@@ -29,12 +29,19 @@ export const isEditableElementActive = (targetEl?: Element | null): boolean => {
     activeEl.tagName === 'INPUT' ||
     activeEl.tagName === 'TEXTAREA' ||
     activeEl.tagName === 'SELECT' ||
-    activeEl.tagName?.toLowerCase() === 'math-field'
+    activeEl.tagName?.toLowerCase() === 'math-field' ||
+    activeEl.tagName?.toLowerCase() === 'math-virtual-keyboard'
   ) {
     return true;
   }
+  const root = activeEl.getRootNode?.();
+  if (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot) {
+    if (root.host?.tagName?.toLowerCase() === 'math-field') {
+      return true;
+    }
+  }
   return Boolean(
-    activeEl.closest?.('.prodoc-editor, .prodoc-header, .prodoc-footer, [contenteditable="true"]')
+    activeEl.closest?.('.prodoc-editor, .prodoc-header, .prodoc-footer, .ML__keyboard, [contenteditable="true"]')
   );
 };
 

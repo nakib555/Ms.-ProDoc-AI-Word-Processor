@@ -8,6 +8,10 @@ import {
 
 import { useDocumentModel } from '../../../../../contexts/DocumentModelContext';
 import { globalFormulaEngine } from '../../../../../utils/formulaEngine';
+import {
+  evaluateWordPositionalFormula,
+  suggestWordPositionalFormula,
+} from '../../../../../utils/tableUtils';
 import { SmartSelect } from '../../../../ui/SmartSelect';
 
 interface TableFormulaDialogProps {
@@ -50,23 +54,29 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
             setStep('setup');
             setSelType('range');
             setFuncName('SUM');
-            setIsCustom(false);
-            setCustomFormula('');
-            setSelectedCells([]);
-            setRangeStart(null);
-            setRangeEnd(null);
             setError(null);
             setLiveResult('-');
             
-            if (activeCell) {
+            if (activeCell && table) {
                 const r = (activeCell.parentNode as HTMLTableRowElement).rowIndex;
                 const c = activeCell.cellIndex;
                 setTargetCell({ r, c });
+                const existingFormula = activeCell.getAttribute('data-formula');
+                const existingFormat = activeCell.getAttribute('data-formula-format');
+                const suggested = existingFormula || suggestWordPositionalFormula(table, activeCell);
+                setCustomFormula(suggested);
+                setIsCustom(Boolean(existingFormula || suggested));
+                if (existingFormat !== null) setNumberFormat(existingFormat);
             } else {
+                setIsCustom(false);
+                setCustomFormula('');
                 setTargetCell(null);
             }
+            setSelectedCells([]);
+            setRangeStart(null);
+            setRangeEnd(null);
         }
-    }, [isOpen, activeCell]);
+    }, [isOpen, activeCell, table]);
 
     // Format helper for display values
     const getColumnName = (colIndex: number) => {
@@ -139,6 +149,16 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
             }
         }
 
+        // Validate and handle MS Word positional formulas (=SUM(ABOVE), =AVERAGE(LEFT), etc.)
+        const tempRow = targetCell ? targetCell.r : 0;
+        const tempCol = targetCell ? targetCell.c : 0;
+        const positionalEval = evaluateWordPositionalFormula(table, tempRow, tempCol, formulaStr, numberFormat);
+        if (positionalEval) {
+            setLiveResult(positionalEval.formatted);
+            setError(null);
+            return;
+        }
+
         // --- Validation Layer ---
         const validateFormula = (formula: string) => {
             const upperForm = formula.toUpperCase();
@@ -193,10 +213,6 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
             }
             hf.setSheetContent(sheetId, data);
             
-            // Set cell to compute formula in PreviewSheet context
-            const tempRow = targetCell ? targetCell.r : 0;
-            const tempCol = targetCell ? targetCell.c : 0;
-            
             hf.setCellContents({ sheet: sheetId, row: tempRow, col: tempCol }, [[formulaStr]]);
             const val = hf.getCellValue({ sheet: sheetId, row: tempRow, col: tempCol });
 
@@ -233,10 +249,10 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
 
     // Trigger preview recalculations on state changes
     useEffect(() => {
-        if (isOpen && table && step !== 'setup') {
+        if (isOpen && table) {
             calculateLiveValue(selType, selectedCells, rangeStart, rangeEnd);
         }
-    }, [isOpen, table, step, selType, selectedCells, rangeStart, rangeEnd, funcName, isCustom, customFormula, numberFormat]);
+    }, [isOpen, table, step, selType, selectedCells, rangeStart, rangeEnd, funcName, isCustom, customFormula, numberFormat, targetCell]);
 
     // Cell Outline and Background Highlight Effects
     useEffect(() => {
@@ -410,13 +426,28 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
                 return;
             }
 
-            // Apply computed value to innerText
+            let resolvedFormula = '';
+            if (isCustom && customFormula.trim()) {
+                resolvedFormula = customFormula.startsWith('=') ? customFormula.trim() : `=${customFormula.trim()}`;
+            } else if (selType === 'individual' && selectedCells.length > 0) {
+                resolvedFormula = `=${funcName}(${selectedCells.map((cell) => getCellAddress(cell.r, cell.c)).join(',')})`;
+            } else if (rangeStart && rangeEnd) {
+                resolvedFormula = `=${funcName}(${getCellAddress(rangeStart.r, rangeStart.c)}:${getCellAddress(rangeEnd.r, rangeEnd.c)})`;
+            }
+
+            // Apply computed value and formula metadata for F9 / Recalculate
             // eslint-disable-next-line
             targetCellEl.innerText = String(liveResult);
+            if (resolvedFormula) {
+                targetCellEl.setAttribute('data-formula', resolvedFormula);
+                targetCellEl.setAttribute('data-formula-format', numberFormat);
+                targetCellEl.setAttribute('data-formula-result', String(liveResult));
+            }
 
             // Trigger document update/input events so editor state is synced
-            const editorEl = targetCellEl.closest('.prodoc-editor');
+            const editorEl = targetCellEl.closest('.prodoc-editor') as HTMLElement | null;
             if (editorEl) {
+                editorEl.dataset.commitImmediate = 'true';
                 editorEl.dispatchEvent(new Event('input', { bubbles: true }));
             }
 
@@ -536,14 +567,14 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
             {/* Step 1: Beautiful Initial Setup Dialog Box */}
             {step === 'setup' && (
                 <div
-                  className="fixed inset-0 bg-black/40 backdrop-blur-[2px] z-[99] flex items-center justify-center p-2 sm:p-4 overscroll-contain"
+                  className="fixed inset-0 bg-black/40 backdrop-blur-[2px] z-[10050] flex items-center justify-center p-2 sm:p-4 overscroll-contain"
                   role="dialog"
                   aria-modal="true"
                   data-modal-backdrop="true"
                   onClick={onClose}
                 >
                     <div
-                      className="w-full max-w-[420px] max-h-[90dvh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+                      className="w-full max-w-[440px] max-h-[90dvh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
                       onClick={(e) => e.stopPropagation()}
                     >
                         {/* Title Header */}
@@ -553,17 +584,41 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
                                     <Calculator size={18} />
                                 </div>
                                 <div>
-                                    <span className="font-bold text-slate-800 dark:text-slate-100 text-sm sm:text-base block">Formula Engine</span>
-                                    <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Excel-like operations on your table</span>
+                                    <span className="font-bold text-slate-800 dark:text-slate-100 text-sm sm:text-base block">Formula</span>
+                                    <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Positional (=SUM(ABOVE)) or range selection</span>
                                 </div>
                             </div>
-                            <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                            <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
                                 <X size={18} />
                             </button>
                         </div>
 
                         {/* Content Body */}
                         <div className="p-4 sm:p-5 space-y-4 sm:space-y-5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                            {/* Quick MS Word Positional Presets */}
+                            <div className="space-y-2">
+                                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider block">Quick Word Positional Formula</label>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {['=SUM(ABOVE)', '=SUM(LEFT)', '=AVERAGE(ABOVE)', '=COUNT(ABOVE)', '=MAX(ABOVE)', '=MIN(ABOVE)'].map((preset) => (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            onClick={() => {
+                                                setIsCustom(true);
+                                                setCustomFormula(preset);
+                                            }}
+                                            className={`px-2 py-1 rounded-md text-[11px] font-mono border transition-colors ${
+                                                isCustom && customFormula.toUpperCase() === preset
+                                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                            }`}
+                                        >
+                                            {preset}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
                             {/* Choose Selection Type */}
                             <div className="space-y-2">
                                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider block">1. Selection Type</label>
@@ -571,18 +626,18 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
                                     <button
                                         type="button"
                                         onClick={() => setSelType('range')}
-                                        className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 text-center transition-all ${selType === 'range' ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300' : 'border-slate-200 dark:border-slate-800 text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800/50'}`}
+                                        className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 text-center transition-all ${selType === 'range' ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300' : 'border-slate-200 dark:border-slate-800 text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800/50'}`}
                                     >
-                                        <Grid size={24} className="mb-2 text-blue-500" />
+                                        <Grid size={20} className="mb-1.5 text-blue-500" />
                                         <span className="text-xs font-bold block">Range Selection</span>
                                         <span className="text-[10px] text-slate-400 block mt-0.5">Click & drag cell blocks</span>
                                     </button>
                                     <button
                                         type="button"
                                         onClick={() => setSelType('individual')}
-                                        className={`flex flex-col items-center justify-center p-4 rounded-xl border-2 text-center transition-all ${selType === 'individual' ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300' : 'border-slate-200 dark:border-slate-800 text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800/50'}`}
+                                        className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 text-center transition-all ${selType === 'individual' ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-300' : 'border-slate-200 dark:border-slate-800 text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800/50'}`}
                                     >
-                                        <Layers size={24} className="mb-2 text-indigo-500" />
+                                        <Layers size={20} className="mb-1.5 text-indigo-500" />
                                         <span className="text-xs font-bold block">Individual Cells</span>
                                         <span className="text-[10px] text-slate-400 block mt-0.5">Pick specific cells</span>
                                     </button>
@@ -594,6 +649,7 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
                                 <div className="flex items-center justify-between">
                                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider block">2. Function / Formula</label>
                                     <button 
+                                        type="button"
                                         onClick={() => setIsCustom(!isCustom)}
                                         className="text-[11px] text-blue-600 hover:underline dark:text-blue-400"
                                     >
@@ -607,7 +663,7 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
                                         value={customFormula}
                                         onChange={(e) => setCustomFormula(e.target.value)}
                                         className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800 dark:text-slate-100 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                        placeholder="=A1*B2+100"
+                                        placeholder="=SUM(ABOVE) or =A1*B2"
                                     />
                                 ) : (
                                     <SmartSelect
@@ -630,7 +686,7 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
 
                             {/* Format results option */}
                             <div className="space-y-2">
-                                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider block">3. Formatting</label>
+                                <label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider block">3. Number Format</label>
                                 <SmartSelect
                                     ariaLabel="Number Formatting"
                                     value={numberFormat}
@@ -646,21 +702,39 @@ export const TableFormulaDialog: React.FC<TableFormulaDialogProps> = ({ isOpen, 
                                     ]}
                                 />
                             </div>
+
+                            {isCustom && customFormula.trim() && (
+                                <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs">
+                                    <span className="text-slate-600 dark:text-slate-300 font-medium">Preview Result:</span>
+                                    <span className="font-bold text-emerald-700 dark:text-emerald-300 font-mono">{liveResult}</span>
+                                </div>
+                            )}
                         </div>
 
                         {/* Actions footer */}
-                        <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2.5 shrink-0">
+                        <div className="p-4 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 flex flex-wrap justify-end gap-2 shrink-0">
                             <button 
+                                type="button"
                                 onClick={onClose} 
-                                className="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                className="px-3.5 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 rounded-xl transition-colors"
                             >
                                 Cancel
                             </button>
+                            {isCustom && customFormula.trim() && targetCell && (
+                                <button
+                                    type="button"
+                                    onClick={handleApplyFinalValue}
+                                    className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5 shadow-sm transition-all"
+                                >
+                                    <Check size={14} /> Insert Formula
+                                </button>
+                            )}
                             <button
+                                type="button"
                                 onClick={() => setStep('source_selection')}
-                                className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center gap-1.5 shadow-md shadow-blue-500/10 transition-all"
+                                className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl flex items-center gap-1.5 shadow-md shadow-blue-500/10 transition-all"
                             >
-                                Start Cell Selection <MousePointer2 size={14} />
+                                Select Cells <MousePointer2 size={14} />
                             </button>
                         </div>
                     </div>

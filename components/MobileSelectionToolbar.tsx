@@ -60,85 +60,104 @@ export const MobileSelectionToolbar: React.FC = () => {
     };
 
     // Common button styles for the navigation pad
-    const navBtnClass = "flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 shrink-0 rounded-full bg-slate-100/50 dark:bg-slate-700/50 hover:bg-white dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 shadow-sm border border-slate-200/50 dark:border-slate-600 active:scale-90 transition-all touch-manipulation active:bg-blue-50 dark:active:bg-blue-900/30 active:text-blue-600 dark:active:text-blue-400";
+    const navBtnClass = "flex items-center justify-center shrink-0 rounded-full bg-slate-100/50 dark:bg-slate-700/50 hover:bg-white dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 shadow-sm border border-slate-200/50 dark:border-slate-600 active:scale-90 transition-all touch-manipulation active:bg-blue-50 dark:active:bg-blue-900/30 active:text-blue-600 dark:active:text-blue-400";
+    const btnSizeStyle = { width: 'var(--ds-selection-btn-size, 40px)', height: 'var(--ds-selection-btn-size, 40px)' };
+    const iconSizeStyle = { width: 'var(--ds-selection-icon-size, 19px)', height: 'var(--ds-selection-icon-size, 19px)' };
 
     return (
-        <div className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[45] flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1.5 sm:py-2 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-white/50 dark:border-slate-700/50 ring-1 ring-black/5 animate-in slide-in-from-bottom-10 fade-in duration-300 select-none max-w-[calc(100vw-16px)] overflow-x-auto no-scrollbar">
+        <div
+            style={{
+                gap: 'var(--ds-selection-bar-gap, 6px)',
+                paddingLeft: 'var(--ds-selection-bar-px, 10px)',
+                paddingRight: 'var(--ds-selection-bar-px, 10px)',
+                paddingTop: 'var(--ds-selection-bar-py, 8px)',
+                paddingBottom: 'var(--ds-selection-bar-py, 8px)',
+            }}
+            className="fixed bottom-[calc(var(--ds-status-bar-height,40px)+14px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[45] flex items-center rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-white/50 dark:border-slate-700/50 ring-1 ring-black/5 animate-in slide-in-from-bottom-10 fade-in duration-300 select-none max-w-[calc(100vw-16px)] overflow-x-auto no-scrollbar"
+        >
             
             {/* Selection Toggle (Shift Behavior) */}
             <button 
                 onClick={() => setIsExtending(!isExtending)}
-                className={`flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full transition-all active:scale-95 shadow-sm border ${
+                style={btnSizeStyle}
+                className={`flex items-center justify-center shrink-0 rounded-full transition-all active:scale-95 shadow-sm border ${
                     isExtending 
                         ? 'bg-blue-600 text-white border-blue-500 shadow-blue-500/30' 
                         : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
                 title={isExtending ? "Selection Mode ON" : "Selection Mode OFF"}
             >
-                <MousePointer2 size={16} className={isExtending ? "fill-current" : ""} strokeWidth={2} />
+                <MousePointer2 style={iconSizeStyle} className={isExtending ? "fill-current" : ""} strokeWidth={2} />
             </button>
 
             <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
 
             {/* Navigation Arrows Cluster - Single Line */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center" style={{ gap: 'var(--ds-selection-bar-gap, 6px)' }}>
                 <button 
                     onMouseDown={(e) => handleMove(e, 'left')}
                     onTouchStart={(e) => handleMove(e, 'left')}
+                    style={btnSizeStyle}
                     className={navBtnClass}
                 >
-                    <ArrowLeft size={16} strokeWidth={2.5} />
+                    <ArrowLeft style={iconSizeStyle} strokeWidth={2.5} />
                 </button>
                 
                 <button 
                     onMouseDown={(e) => handleMove(e, 'up')}
                     onTouchStart={(e) => handleMove(e, 'up')}
+                    style={btnSizeStyle}
                     className={navBtnClass}
                 >
-                    <ArrowUp size={16} strokeWidth={2.5} />
+                    <ArrowUp style={iconSizeStyle} strokeWidth={2.5} />
                 </button>
 
                 <button 
                     onMouseDown={(e) => handleMove(e, 'down')}
                     onTouchStart={(e) => handleMove(e, 'down')}
+                    style={btnSizeStyle}
                     className={navBtnClass}
                 >
-                    <ArrowDown size={16} strokeWidth={2.5} />
+                    <ArrowDown style={iconSizeStyle} strokeWidth={2.5} />
                 </button>
                 
                 <button 
                     onMouseDown={(e) => handleMove(e, 'right')}
                     onTouchStart={(e) => handleMove(e, 'right')}
+                    style={btnSizeStyle}
                     className={navBtnClass}
                 >
-                    <ArrowRight size={16} strokeWidth={2.5} />
+                    <ArrowRight style={iconSizeStyle} strokeWidth={2.5} />
                 </button>
             </div>
 
             <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
             
             {/* Clipboard Actions */}
-            <div className="flex items-center gap-1">
+            <div className="flex items-center" style={{ gap: 'var(--ds-selection-bar-gap, 6px)' }}>
                 <button 
                     onClick={() => { executeCommand('cut'); setSelectionMode(false); }}
+                    style={btnSizeStyle}
                     className={navBtnClass}
                     title="Cut"
                 >
-                    <Scissors size={16} strokeWidth={2} />
+                    <Scissors style={iconSizeStyle} strokeWidth={2} />
                 </button>
                 <button 
                     onClick={() => { executeCommand('copy'); setSelectionMode(false); }}
+                    style={btnSizeStyle}
                     className={navBtnClass}
                     title="Copy"
                 >
-                    <Copy size={16} strokeWidth={2} />
+                    <Copy style={iconSizeStyle} strokeWidth={2} />
                 </button>
                 <button 
                     onClick={() => { handlePasteSpecial('keep-source'); setSelectionMode(false); }}
+                    style={btnSizeStyle}
                     className={navBtnClass}
                     title="Paste"
                 >
-                    <ClipboardPaste size={16} strokeWidth={2} />
+                    <ClipboardPaste style={iconSizeStyle} strokeWidth={2} />
                 </button>
             </div>
 
@@ -149,10 +168,11 @@ export const MobileSelectionToolbar: React.FC = () => {
                 <>
                     <button 
                         onClick={handleAction}
-                        className="flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full bg-green-500 hover:bg-green-600 text-white shadow-md shadow-green-500/30 transition-colors active:scale-95 border border-green-600"
+                        style={btnSizeStyle}
+                        className="flex items-center justify-center shrink-0 rounded-full bg-green-500 hover:bg-green-600 text-white shadow-md shadow-green-500/30 transition-colors active:scale-95 border border-green-600"
                         title={selectionAction.label || "Done"}
                     >
-                        <Check size={16} strokeWidth={3} />
+                        <Check style={iconSizeStyle} strokeWidth={3} />
                     </button>
                     <div className="w-px h-6 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
                 </>
@@ -165,10 +185,11 @@ export const MobileSelectionToolbar: React.FC = () => {
                     setIsKeyboardLocked(false);
                     setSelectionAction(null);
                 }}
-                className="p-1.5 sm:p-2 shrink-0 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800/50 transition-colors"
+                style={btnSizeStyle}
+                className="flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800/50 transition-colors"
                 aria-label="Close selection toolbar"
             >
-                <X size={16} strokeWidth={2.5} />
+                <X style={iconSizeStyle} strokeWidth={2.5} />
             </button>
         </div>
     );

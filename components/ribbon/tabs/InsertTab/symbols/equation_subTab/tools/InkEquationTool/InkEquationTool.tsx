@@ -132,11 +132,11 @@ export const InkEquationTool: React.FC = () => {
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
                     Live Math Preview
                   </div>
-                  <div className="min-h-[68px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3">
+                  <div className="min-h-[68px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3 overflow-x-auto max-w-full">
                     <MathField
                       value={latex}
                       onInput={(e: any) => setLatex(e.target?.value || '')}
-                      className="w-full text-center text-xl"
+                      className="min-w-full text-center text-lg sm:text-xl"
                     >
                       {latex}
                     </MathField>

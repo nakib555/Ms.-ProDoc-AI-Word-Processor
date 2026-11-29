@@ -1,5 +1,6 @@
 
 import React, { createContext, useContext, useState, useRef, useEffect, useCallback } from 'react';
+import { subscribeSmartMenuOpen } from '../../../../utils/smartMenuCoordinator';
 
 interface ReferencesTabContextType {
   activeMenu: string | null;
@@ -43,6 +44,11 @@ export const ReferencesTabProvider: React.FC<{ children: React.ReactNode }> = ({
     setActiveMenu(null);
     setTriggerElement(null);
   }, []);
+
+  useEffect(() => {
+    if (!activeMenu) return;
+    return subscribeSmartMenuOpen(activeMenu, closeMenu, true);
+  }, [activeMenu, closeMenu]);
 
   useEffect(() => {
     const handleResize = () => {

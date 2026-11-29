@@ -19,6 +19,7 @@ export const SmallRibbonButton: React.FC<{
     disabled={disabled}
     aria-pressed={active !== undefined ? active : undefined}
     aria-haspopup={hasArrow ? 'menu' : undefined}
+    aria-expanded={hasArrow && active !== undefined ? active : undefined}
     className={`flex items-center gap-1.5 sm:gap-2 w-full px-1.5 sm:px-2 py-0.5 sm:py-1 text-left rounded-md group transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
       active
         ? 'bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 ring-1 ring-blue-200 dark:ring-blue-800'
@@ -32,7 +33,7 @@ export const SmallRibbonButton: React.FC<{
       } group-hover:text-slate-700 dark:group-hover:text-slate-200 shrink-0 transition-colors`}
     />
     <span
-      className={`text-[10px] sm:text-[11px] lg:text-xs font-medium truncate leading-tight flex-1 ${
+      className={`text-[10px] sm:text-[11px] lg:text-xs font-medium whitespace-nowrap leading-tight flex-1 ${
         active
           ? 'text-blue-700 dark:text-blue-200 font-semibold'
           : 'text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white'
@@ -41,7 +42,7 @@ export const SmallRibbonButton: React.FC<{
       {label}
     </span>
     {hasArrow && (
-      <ChevronDown size={9} className="text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 ml-1" />
+      <ChevronDown size={9} className={`shrink-0 ml-1 transition-transform duration-150 ${active ? 'rotate-180 text-blue-600 dark:text-blue-300' : 'text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200'}`} />
     )}
   </button>
 );

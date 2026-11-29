@@ -8,26 +8,113 @@ import { StudioButton } from '../common/StudioButton';
 import { StudioButtonGroup } from '../common/StudioButtonGroup';
 import { StudioDivider } from '../common/StudioDivider';
 import { StudioDropdown } from '../common/StudioDropdown';
+import {
+  clearSelectedCellHighlights,
+  deleteTableColumn,
+  deleteTableRow,
+  ensureEditorHasBlock,
+  getSelectedTableCells,
+  insertTableColumn,
+  insertTableRow,
+  mergeTableCells,
+  splitTableCell,
+  toggleRepeatHeaderRow,
+} from '../../../utils/tableUtils';
 
 const SHADING_COLORS = ['#f8fafc', '#f1f5f9', '#e2e8f0', '#fee2e2', '#fef3c7', '#dcfce7', '#e0e7ff', '#f3e8ff'];
 
 export const TableStudioTray: React.FC = () => {
   const { editor } = useEditor();
 
-  const addRowAbove = () => editor?.chain().focus().addRowBefore().run();
-  const addRowBelow = () => editor?.chain().focus().addRowAfter().run();
-  const addColLeft = () => editor?.chain().focus().addColumnBefore().run();
-  const addColRight = () => editor?.chain().focus().addColumnAfter().run();
-  const deleteRow = () => editor?.chain().focus().deleteRow().run();
-  const deleteCol = () => editor?.chain().focus().deleteColumn().run();
-  const deleteTable = () => editor?.chain().focus().deleteTable().run();
-  const mergeCells = () => editor?.chain().focus().mergeCells().run();
-  const splitCell = () => editor?.chain().focus().splitCell().run();
-  const toggleHeaderRow = () => editor?.chain().focus().toggleHeaderRow().run();
+  const getPrintLayoutTableCell = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    const anchor = sel.anchorNode;
+    const el = anchor?.nodeType === Node.ELEMENT_NODE ? (anchor as HTMLElement) : anchor?.parentElement;
+    const cell = el?.closest('.prodoc-editor td, .prodoc-editor th') as HTMLTableCellElement | null;
+    const table = cell?.closest('table') as HTMLTableElement | null;
+    if (!cell || !table) return null;
+    return { cell, table, editorEl: table.closest('.prodoc-editor') as HTMLElement | null };
+  };
+
+  const commitPrintLayoutTable = (editorEl: HTMLElement | null) => {
+    if (editorEl) {
+      editorEl.dataset.commitImmediate = 'true';
+      editorEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  };
+
+  const addRowAbove = () => {
+    if (editor) return editor.chain().focus().addRowBefore().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) { insertTableRow(ctx.table, ctx.cell, 'above'); commitPrintLayoutTable(ctx.editorEl); }
+  };
+  const addRowBelow = () => {
+    if (editor) return editor.chain().focus().addRowAfter().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) { insertTableRow(ctx.table, ctx.cell, 'below'); commitPrintLayoutTable(ctx.editorEl); }
+  };
+  const addColLeft = () => {
+    if (editor) return editor.chain().focus().addColumnBefore().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) { insertTableColumn(ctx.table, ctx.cell, 'left'); commitPrintLayoutTable(ctx.editorEl); }
+  };
+  const addColRight = () => {
+    if (editor) return editor.chain().focus().addColumnAfter().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) { insertTableColumn(ctx.table, ctx.cell, 'right'); commitPrintLayoutTable(ctx.editorEl); }
+  };
+  const deleteRow = () => {
+    if (editor) return editor.chain().focus().deleteRow().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) { deleteTableRow(ctx.table, ctx.cell); commitPrintLayoutTable(ctx.editorEl); }
+  };
+  const deleteCol = () => {
+    if (editor) return editor.chain().focus().deleteColumn().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) { deleteTableColumn(ctx.table, ctx.cell); commitPrintLayoutTable(ctx.editorEl); }
+  };
+  const deleteTable = () => {
+    if (editor) return editor.chain().focus().deleteTable().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) {
+      clearSelectedCellHighlights(ctx.table);
+      ctx.table.remove();
+      ensureEditorHasBlock(ctx.editorEl);
+      commitPrintLayoutTable(ctx.editorEl);
+    }
+  };
+  const mergeCells = () => {
+    if (editor) return editor.chain().focus().mergeCells().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx && mergeTableCells(ctx.table, ctx.cell)) commitPrintLayoutTable(ctx.editorEl);
+  };
+  const splitCell = () => {
+    if (editor) return editor.chain().focus().splitCell().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx && splitTableCell(ctx.table, ctx.cell)) commitPrintLayoutTable(ctx.editorEl);
+  };
+  const toggleHeaderRow = () => {
+    if (editor) return editor.chain().focus().toggleHeaderRow().run();
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) { toggleRepeatHeaderRow(ctx.table); commitPrintLayoutTable(ctx.editorEl); }
+  };
 
   const setCellColor = (color: string) => {
-    if (!editor) return;
-    editor.chain().focus().setCellAttribute('style', `background-color: ${color}`).run();
+    if (editor) {
+      editor.chain().focus().setCellAttribute('style', `background-color: ${color}`).run();
+      return;
+    }
+    const ctx = getPrintLayoutTableCell();
+    if (ctx) {
+      const selected = getSelectedTableCells(ctx.table);
+      const targets = selected.length > 0 ? selected : [ctx.cell];
+      targets.forEach((c) => {
+        c.style.backgroundColor = color;
+        c.setAttribute('data-cell-shading', color);
+      });
+      commitPrintLayoutTable(ctx.editorEl);
+    }
   };
 
   return (

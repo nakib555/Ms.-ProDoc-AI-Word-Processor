@@ -1,7 +1,8 @@
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search } from 'lucide-react';
 import { computeAnchoredPopover } from '../../utils/viewportPosition';
+import { announceSmartMenuOpen, subscribeSmartMenuOpen, collectAncestorMenuIds } from '../../utils/smartMenuCoordinator';
 
 export interface SmartSelectOption {
   value: string;
@@ -44,6 +45,8 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
   menuWidth,
   ariaLabel,
 }) => {
+  const reactId = useId();
+  const smartMenuId = id ? `smart-select-${id}` : `smart-select-${reactId}`;
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
@@ -52,6 +55,7 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [ownerMenuIds, setOwnerMenuIds] = useState<string[]>([]);
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.value === value),
@@ -92,6 +96,7 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
 
   useLayoutEffect(() => {
     if (isOpen) {
+      setOwnerMenuIds(collectAncestorMenuIds(triggerRef.current));
       updateCoords();
       let observer: ResizeObserver | null = null;
       if (menuRef.current && typeof ResizeObserver !== 'undefined') {
@@ -106,6 +111,7 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
         window.visualViewport?.removeEventListener('resize', updateCoords);
       };
     } else {
+      setOwnerMenuIds([]);
       setCoords(null);
       setQuery('');
     }
@@ -129,6 +135,8 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    announceSmartMenuOpen(smartMenuId, triggerRef.current);
+    const unsub = subscribeSmartMenuOpen(smartMenuId, () => setIsOpen(false), isOpen);
 
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
@@ -154,12 +162,13 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
     }
 
     return () => {
+      unsub();
       document.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
       observer?.disconnect();
     };
-  }, [isOpen, updateCoords]);
+  }, [isOpen, smartMenuId, updateCoords]);
 
   const commitOption = useCallback(
     (opt: SmartSelectOption) => {
@@ -260,10 +269,20 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
 
   const sizeClasses =
     size === 'xs'
-      ? 'h-7 px-2 text-xs rounded-md'
+      ? 'px-2 rounded-md'
       : size === 'sm'
-      ? 'h-8 px-2.5 text-xs rounded-lg'
-      : 'h-9 px-3 text-sm rounded-xl';
+      ? 'px-2.5 rounded-lg'
+      : 'px-3 rounded-xl';
+
+  const triggerSizeStyle: React.CSSProperties = {
+    minHeight:
+      size === 'xs'
+        ? 'var(--ds-select-xs-h, 28px)'
+        : size === 'sm'
+        ? 'var(--ds-select-sm-h, 32px)'
+        : 'var(--ds-select-md-h, 36px)',
+    fontSize: 'var(--ds-select-text, 13px)',
+  };
 
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
@@ -291,6 +310,7 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
             e.preventDefault();
           }
         }}
+        style={triggerSizeStyle}
         className={`
           w-full flex items-center justify-between gap-2 bg-white dark:bg-slate-800
           border transition-all text-left select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40
@@ -315,7 +335,7 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
           </span>
         </span>
         <ChevronDown
-          size={13}
+          style={{ width: 'var(--ds-select-icon, 13px)', height: 'var(--ds-select-icon, 13px)' }}
           className={`shrink-0 text-slate-400 transition-transform duration-150 ${isOpen ? 'rotate-180 text-indigo-500' : ''}`}
         />
       </button>
@@ -325,6 +345,8 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
           <div
             ref={menuRef}
             role="listbox"
+            data-smart-menu-id={smartMenuId}
+            data-owner-menu-id={ownerMenuIds[0] || undefined}
             aria-label={ariaLabel || label || 'Options'}
             onKeyDown={handleKeyDown}
             style={{
@@ -332,9 +354,10 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
               top: coords?.top ?? 0,
               left: coords?.left ?? 0,
               width: coords?.width ?? 200,
+              maxWidth: 'calc(100vw - 16px)',
               maxHeight: coords?.maxHeight ?? '300px',
               opacity: coords ? 1 : 0,
-              zIndex: 10050,
+              zIndex: 10060,
             }}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
             onClick={(e) => e.stopPropagation()}
@@ -376,8 +399,13 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
                       onMouseEnter={() => setHighlightedIndex(idx)}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => commitOption(opt)}
+                      style={{
+                        fontSize: 'var(--ds-select-option-text, 12.5px)',
+                        paddingTop: 'var(--ds-select-option-py, 6px)',
+                        paddingBottom: 'var(--ds-select-option-py, 6px)',
+                      }}
                       className={`
-                        w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left rounded-lg text-xs transition-colors
+                        w-full flex items-center justify-between gap-2 px-2.5 text-left rounded-lg transition-colors
                         ${opt.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
                         ${
                           isSelected

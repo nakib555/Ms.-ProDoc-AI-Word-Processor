@@ -38,7 +38,7 @@ export const SymbolsGroup: React.FC = () => {
                 </button>
               ))}
             </div>
-            <div className="grid grid-rows-4 md:grid-rows-2 grid-flow-col gap-x-2 gap-y-1 h-full min-w-[300px]">
+            <div className="grid grid-rows-2 grid-flow-col auto-cols-max gap-x-2 sm:gap-x-3 gap-y-1 items-center content-center h-full">
                 <BasicMathTool />
                 <GreekLettersTool />
                 <LetterLikeSymbolsTool />

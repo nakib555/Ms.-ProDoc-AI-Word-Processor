@@ -6,23 +6,141 @@ import { MenuPortal } from '../../../../../common/MenuPortal';
 import { insertMathStructure, insertSymbolAtSelection, renderEquationPreviewMarkup } from './mathUtils';
 import { isAnyModalOpen, isEventInsideModal } from '../../../../../../../utils/modalScroll';
 
-const StaticMathPreview: React.FC<{ latex: string }> = ({ latex }) => {
+const getMathComplexity = (latex: string) => {
+    const normalizedLatex = latex
+        .replace(/\\placeholder\{\}/g, 'x')
+        .replace(/\\placeholder(?![a-zA-Z])/g, 'x');
+    const rowCount = (latex.match(/\\\\/g)?.length ?? 0) + 1;
+    const isMatrixOrCases = /\\begin\{(?:matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|cases|smallmatrix)\}/.test(latex);
+    const hasStackedLimits = /\\limits_/.test(latex);
+    const hasFractionOrBinom = /\\(?:frac|tfrac|binom)\b/.test(latex);
+    const isTall =
+        (isMatrixOrCases && rowCount >= 3) ||
+        (/\\begin\{(?:pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix)\}/.test(latex) && rowCount >= 2) ||
+        hasStackedLimits ||
+        /\\begin\{cases\}/.test(latex) ||
+        (hasFractionOrBinom && /\\(?:sqrt|sum|lim|prod|frac)/.test(latex));
+    const isVeryDense =
+        (isMatrixOrCases && rowCount >= 3) ||
+        latex.includes('\\begin{smallmatrix}') ||
+        normalizedLatex.length > 72;
+    const isDense =
+        (isMatrixOrCases && rowCount >= 2) ||
+        hasStackedLimits ||
+        normalizedLatex.length > 34;
+    const isWide =
+        (isMatrixOrCases && (rowCount >= 3 || (latex.includes('&') && latex.split('&').length >= 3))) ||
+        latex.includes('\\begin{cases}') ||
+        latex.includes('\\begin{smallmatrix}') ||
+        /\\(?:iiint|oiiint)\\limits/.test(latex) ||
+        /\\x(?:leftrightarrow|Leftrightarrow)/.test(latex) ||
+        normalizedLatex.length > 34;
+
+    return { rowCount, isMatrixOrCases, isTall, isVeryDense, isDense, isWide };
+};
+
+export const StaticMathPreview: React.FC<{
+    latex: string;
+    className?: string;
+    align?: 'center' | 'start';
+}> = ({ latex, className = '', align = 'center' }) => {
     const markup = useMemo(() => renderEquationPreviewMarkup(latex), [latex]);
-    const isDense = latex.includes('\\\\') || latex.includes('\\begin{') || latex.length > 46;
-    const isVeryDense = latex.includes('3') || (latex.match(/\\\\/g)?.length ?? 0) >= 2 || latex.length > 90;
+    const { isVeryDense, isDense } = useMemo(() => getMathComplexity(latex), [latex]);
+    const outerRef = useRef<HTMLDivElement>(null);
+    const innerRef = useRef<HTMLSpanElement>(null);
+    const [layoutState, setLayoutState] = useState<{
+        scale: number;
+        boxWidth?: number;
+        boxHeight?: number;
+        needsScrollX: boolean;
+    }>({ scale: 1, needsScrollX: false });
+
+    useEffect(() => {
+        const outer = outerRef.current;
+        const inner = innerRef.current;
+        if (!outer || !inner) return;
+
+        const updateScale = () => {
+            const availableWidth = outer.clientWidth;
+            if (!availableWidth) return;
+
+            inner.style.transform = 'none';
+            const neededWidth = Math.max(inner.scrollWidth, inner.offsetWidth);
+            const latexEl = inner.querySelector('.ML__latex') as HTMLElement | null;
+            const naturalHeight = Math.max(
+                inner.scrollHeight,
+                inner.offsetHeight,
+                latexEl ? latexEl.scrollHeight : 0
+            );
+
+            if (neededWidth > availableWidth - 2 && neededWidth > 0) {
+                const rawScale = (availableWidth - 4) / neededWidth;
+                const clampedScale = Math.max(0.64, Math.min(1, rawScale));
+                const scaledWidth = Math.ceil(neededWidth * clampedScale);
+                setLayoutState({
+                    scale: clampedScale,
+                    boxWidth: scaledWidth,
+                    boxHeight: naturalHeight ? Math.ceil(naturalHeight * clampedScale) + 6 : undefined,
+                    needsScrollX: scaledWidth > availableWidth + 1,
+                });
+            } else {
+                setLayoutState({ scale: 1, needsScrollX: false });
+            }
+        };
+
+        updateScale();
+        const rafId = requestAnimationFrame(updateScale);
+        let observer: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== 'undefined') {
+            observer = new ResizeObserver(updateScale);
+            observer.observe(outer);
+        }
+        return () => {
+            cancelAnimationFrame(rafId);
+            observer?.disconnect();
+        };
+    }, [markup]);
 
     return (
-        <span
-            className={`prodoc-struct-preview select-none ${
-                isVeryDense
-                    ? 'text-[11px] leading-tight'
-                    : isDense
-                    ? 'text-[12.5px] leading-tight'
-                    : 'text-[15px]'
-            }`}
-            aria-hidden="true"
-            dangerouslySetInnerHTML={{ __html: markup }}
-        />
+        <div
+            ref={outerRef}
+            className={`w-full flex items-center ${
+                layoutState.needsScrollX ? 'overflow-x-auto no-scrollbar py-2' : 'overflow-visible py-1'
+            } ${className}`}
+        >
+            <div
+                className={`flex items-center justify-center shrink-0 overflow-visible ${align === 'center' ? 'mx-auto' : ''}`}
+                style={
+                    layoutState.scale < 1
+                        ? {
+                              width: layoutState.boxWidth ? `${layoutState.boxWidth}px` : undefined,
+                              height: layoutState.boxHeight ? `${layoutState.boxHeight}px` : undefined,
+                          }
+                        : undefined
+                }
+            >
+                <span
+                    ref={innerRef}
+                    className={`prodoc-struct-preview select-none whitespace-nowrap ${
+                        isVeryDense
+                            ? 'text-[12px] leading-snug'
+                            : isDense
+                            ? 'text-[13.5px] leading-snug'
+                            : 'text-[15.5px]'
+                    }`}
+                    style={
+                        layoutState.scale < 1
+                            ? {
+                                  transform: `scale(${layoutState.scale})`,
+                                  transformOrigin: 'center center',
+                              }
+                            : undefined
+                    }
+                    aria-hidden="true"
+                    dangerouslySetInnerHTML={{ __html: markup }}
+                />
+            </div>
+        </div>
     );
 };
 
@@ -35,7 +153,7 @@ export const StructureButton: React.FC<{
 }> = ({ icon: Icon, label, onClick, className, hasArrow }) => (
   <button
     type="button"
-    className={`flex flex-col items-center justify-center px-1.5 sm:px-2 py-1 min-w-[52px] sm:min-w-[60px] lg:min-w-[68px] h-full rounded-lg transition-all duration-200 group relative text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700/60 flex-shrink-0 ${className || ''}`}
+    className={`flex flex-col items-center justify-center px-2 sm:px-2.5 py-1 min-w-[56px] sm:min-w-[64px] lg:min-w-[72px] h-full rounded-lg transition-all duration-200 group relative text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700/60 flex-shrink-0 ${className || ''}`}
     onClick={onClick}
     onMouseDown={(e) => e.preventDefault()}
     title={label}
@@ -43,9 +161,9 @@ export const StructureButton: React.FC<{
     <div className="p-1 sm:p-1.5 rounded-md transition-all mb-0.5 sm:mb-1 bg-transparent">
         <Icon className="w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6 text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" strokeWidth={1.5} />
     </div>
-    <div className="flex items-center justify-center w-full px-0.5">
-        <span className="text-[10px] sm:text-[11px] lg:text-xs font-medium leading-tight text-center text-slate-500 dark:text-slate-400 group-hover:text-blue-700 dark:group-hover:text-blue-400 truncate w-full">{label}</span>
-        {hasArrow && <ChevronDown size={12} className="ml-0.5 text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0" />}
+    <div className="flex items-center justify-center gap-0.5 px-0.5">
+        <span className="text-[10px] sm:text-[11px] lg:text-xs font-medium leading-tight text-center text-slate-500 dark:text-slate-400 group-hover:text-blue-700 dark:group-hover:text-blue-400 whitespace-nowrap">{label}</span>
+        {hasArrow && <ChevronDown size={12} className="text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0" />}
     </div>
   </button>
 );
@@ -67,7 +185,7 @@ const TabButton: React.FC<{ label: string, active: boolean, onClick: () => void,
         type="button"
         onClick={(e) => { e.stopPropagation(); onClick(); }}
         onMouseDown={(e) => e.preventDefault()}
-        className={`px-3 py-1.5 text-[11px] font-bold tracking-wide transition-all whitespace-nowrap rounded-lg flex-shrink-0 outline-none select-none border ${
+        className={`px-2.5 sm:px-3 py-1.5 text-[11px] font-bold tracking-wide transition-all whitespace-nowrap rounded-lg flex-shrink-0 outline-none select-none border ${
             active 
             ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm border-slate-200 dark:border-slate-600 ring-1 ring-black/[0.02]' 
             : 'text-slate-500 dark:text-slate-400 border-transparent hover:bg-slate-200/50 dark:hover:bg-slate-700/60 hover:text-slate-700 dark:hover:text-slate-200'
@@ -117,8 +235,8 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
     const isOperators = category === 'Operators';
 
     const getMenuWidth = () => {
-        if (isOperators || isScripts || isGreek) return 'min(460px, 95vw)';
-        return 'min(320px, 95vw)';
+        if (isOperators || isScripts || isGreek) return 'min(480px, calc(100vw - 24px))';
+        return 'min(340px, calc(100vw - 24px))';
     };
 
     const insertSymbol = (symbol: string) => {
@@ -137,7 +255,7 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
                 onMouseDown={(e) => e.preventDefault()}
             >
                 <Icon size={13} className={`shrink-0 ${isOpen ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400'}`}/>
-                <span className="whitespace-nowrap font-medium truncate flex-1">{category}</span>
+                <span className="whitespace-nowrap font-medium flex-1">{category}</span>
                 <ChevronDown size={10} className={`shrink-0 transition-transform text-slate-400 ${isOpen ? 'rotate-180 text-blue-600' : ''}`} />
             </button>
 
@@ -148,6 +266,7 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
                 menuPos={menuPos}
                 closeMenu={closeMenu}
                 width={getMenuWidth()}
+                title={category}
             >
                 <div className="p-2 bg-white dark:bg-slate-800 rounded-lg shadow-sm">
                     <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 px-1 flex justify-between items-center">
@@ -167,8 +286,8 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
                     </div>
                     
                     {isOperators ? (
-                        <div className="flex flex-col h-full max-h-[min(400px,64dvh)]">
-                            <HorizontalScrollContainer className="flex bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg overflow-x-auto no-scrollbar mb-2 gap-1">
+                        <div className="flex flex-col max-h-[calc(85dvh-10.25rem)] md:max-h-[min(440px,68dvh)] overflow-hidden">
+                            <HorizontalScrollContainer className="flex flex-wrap bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg mb-2 gap-1 shrink-0">
                                 {['Binary', 'Relational', 'N-ary', 'Adv. Binary', 'Adv. Relational'].map(tab => (
                                     <TabButton 
                                         key={tab} 
@@ -179,7 +298,7 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
                                     />
                                 ))}
                             </HorizontalScrollContainer>
-                            <div className="overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 max-h-[min(250px,48dvh)] p-1">
+                            <div className="overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 flex-1 min-h-0 md:max-h-[min(280px,48dvh)] p-1">
                                 <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1">
                                     {opTab === 'Binary' && symbols.slice(0, 18).map((s, i) => <SymbolBtn key={i} symbol={s} onClick={() => insertSymbol(s)} />)}
                                     {opTab === 'Relational' && symbols.slice(18, 61).map((s, i) => <SymbolBtn key={i} symbol={s} onClick={() => insertSymbol(s)} />)}
@@ -190,12 +309,12 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
                             </div>
                         </div>
                     ) : isGreek ? (
-                        <div className="flex flex-col h-full max-h-[min(400px,64dvh)]">
-                            <HorizontalScrollContainer className="flex bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg overflow-x-auto no-scrollbar mb-2 gap-1">
+                        <div className="flex flex-col max-h-[calc(85dvh-10.25rem)] md:max-h-[min(440px,68dvh)] overflow-hidden">
+                            <HorizontalScrollContainer className="flex flex-wrap bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg mb-2 gap-1 shrink-0">
                                 <TabButton label="Lowercase" active={greekTab === 'Lowercase'} onClick={() => setGreekTab('Lowercase')} className="flex-1 min-w-[80px]" />
                                 <TabButton label="Uppercase" active={greekTab === 'Uppercase'} onClick={() => setGreekTab('Uppercase')} className="flex-1 min-w-[80px]" />
                             </HorizontalScrollContainer>
-                            <div className="overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 max-h-[min(250px,48dvh)] p-1">
+                            <div className="overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 flex-1 min-h-0 md:max-h-[min(280px,48dvh)] p-1">
                                 <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1">
                                     {(greekTab === 'Lowercase' ? symbols.slice(0, 30) : symbols.slice(30)).map((s, i) => (
                                         <SymbolBtn 
@@ -208,13 +327,13 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
                             </div>
                         </div>
                     ) : isScripts ? (
-                        <div className="flex flex-col h-full max-h-[min(400px,64dvh)]">
-                            <HorizontalScrollContainer className="flex bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg overflow-x-auto no-scrollbar mb-2 gap-1">
+                        <div className="flex flex-col max-h-[calc(85dvh-10.25rem)] md:max-h-[min(440px,68dvh)] overflow-hidden">
+                            <HorizontalScrollContainer className="flex flex-wrap bg-slate-100 dark:bg-slate-700/50 p-1 rounded-lg mb-2 gap-1 shrink-0">
                                 <TabButton label="Scripts" active={scriptTab === 'Scripts'} onClick={() => setScriptTab('Scripts')} className="flex-1 min-w-[70px]" />
                                 <TabButton label="Frakturs" active={scriptTab === 'Frakturs'} onClick={() => setScriptTab('Frakturs')} className="flex-1 min-w-[70px]" />
                                 <TabButton label="Double-Struck" active={scriptTab === 'Double-Struck'} onClick={() => setScriptTab('Double-Struck')} className="flex-1 min-w-[90px]" />
                             </HorizontalScrollContainer>
-                            <div className="overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 max-h-[min(250px,48dvh)] p-1">
+                            <div className="overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 flex-1 min-h-0 md:max-h-[min(280px,48dvh)] p-1">
                                 <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1">
                                     {scriptTab === 'Scripts' && symbols.slice(0, 52).map((s, i) => <SymbolBtn key={i} symbol={s} onClick={() => insertSymbol(s)} />)}
                                     {scriptTab === 'Frakturs' && symbols.slice(52, 104).map((s, i) => <SymbolBtn key={i} symbol={s} onClick={() => insertSymbol(s)} />)}
@@ -223,7 +342,7 @@ export const SymbolCategoryDropdown: React.FC<{ category: string, icon: any, sym
                             </div>
                         </div>
                     ) : (
-                        <div className="overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 max-h-[min(250px,48dvh)] p-1">
+                        <div className="overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-600 max-h-[calc(85dvh-10.25rem)] md:max-h-[min(280px,48dvh)] p-1">
                             <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1">
                                 {symbols.map((s, i) => (
                                     <SymbolBtn key={i} symbol={s} onClick={() => insertSymbol(s)} />
@@ -255,7 +374,7 @@ export const StructureDropdown: React.FC<{
     label: string;
     sections: StructureSection[];
     width?: string | number;
-}> = ({ id, icon: Icon, label, sections, width = 'min(520px, 96vw)' }) => {
+}> = ({ id, icon: Icon, label, sections, width = 'min(680px, calc(100vw - 24px))' }) => {
     const { activeMenu, toggleMenu, closeMenu, registerTrigger, menuPos, triggerElement } = useEquationTab();
     const isOpen = activeMenu === id;
     const [activeSectionIndex, setActiveSectionIndex] = useState(0);
@@ -269,15 +388,15 @@ export const StructureDropdown: React.FC<{
                 onClick={(e) => { e.stopPropagation(); toggleMenu(id); }}
                 onMouseDown={(e) => e.preventDefault()}
                 aria-expanded={isOpen}
-                className={`flex flex-col items-center justify-center px-1.5 sm:px-2 py-1 min-w-[52px] sm:min-w-[60px] lg:min-w-[68px] h-full rounded-lg transition-all duration-200 group relative text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700/60 flex-shrink-0 ${isOpen ? 'bg-slate-100 dark:bg-slate-700 text-blue-700 dark:text-blue-400' : ''}`}
+                className={`flex flex-col items-center justify-center px-2 sm:px-2.5 py-1 min-w-[56px] sm:min-w-[64px] lg:min-w-[72px] h-full rounded-lg transition-all duration-200 group relative text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700/60 flex-shrink-0 ${isOpen ? 'bg-slate-100 dark:bg-slate-700 text-blue-700 dark:text-blue-400' : ''}`}
                 title={label}
             >
                 <div className="p-1 sm:p-1.5 rounded-md transition-all mb-0.5 sm:mb-1 bg-transparent">
                     <Icon className={`w-4 h-4 sm:w-5 sm:h-5 lg:w-6 lg:h-6 transition-colors ${isOpen ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400'}`} strokeWidth={1.5} />
                 </div>
-                <div className="flex items-center justify-center w-full px-0.5">
-                    <span className="text-[10px] sm:text-[11px] lg:text-xs font-medium leading-tight text-center text-slate-500 dark:text-slate-400 group-hover:text-blue-700 dark:group-hover:text-blue-400 truncate w-full">{label}</span>
-                    <ChevronDown size={12} className={`ml-0.5 transition-transform ${isOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400'} shrink-0`} />
+                <div className="flex items-center justify-center gap-0.5 px-0.5">
+                    <span className="text-[10px] sm:text-[11px] lg:text-xs font-medium leading-tight text-center text-slate-500 dark:text-slate-400 group-hover:text-blue-700 dark:group-hover:text-blue-400 whitespace-nowrap">{label}</span>
+                    <ChevronDown size={12} className={`transition-transform ${isOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400'} shrink-0`} />
                 </div>
             </button>
 
@@ -288,25 +407,26 @@ export const StructureDropdown: React.FC<{
                 menuPos={menuPos}
                 closeMenu={closeMenu}
                 width={width}
+                title={label}
             >
-                <div className="bg-slate-50 dark:bg-slate-900 rounded-lg shadow-sm overflow-hidden flex flex-col h-full max-h-[min(520px,70dvh)]">
+                <div className="bg-slate-50 dark:bg-slate-900 rounded-lg shadow-sm flex flex-col max-h-[calc(85dvh-8.25rem)] md:max-h-[min(560px,74dvh)] overflow-hidden">
                     {sections.length > 1 && (
                         <div className="bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 p-2 shrink-0">
-                            <HorizontalScrollContainer className="flex overflow-x-auto no-scrollbar gap-1.5">
+                            <HorizontalScrollContainer className="flex flex-wrap gap-1.5">
                                 {sections.map((section, i) => (
                                     <TabButton 
                                         key={`${id}-sec-${i}`}
                                         label={section.title || `Set ${i + 1}`}
                                         active={safeSectionIndex === i}
                                         onClick={() => setActiveSectionIndex(i)}
-                                        className="flex-1"
+                                        className="flex-1 min-w-fit"
                                     />
                                 ))}
                             </HorizontalScrollContainer>
                         </div>
                     )}
 
-                    <div className="overflow-y-auto p-2 scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-700 flex-1 bg-white dark:bg-slate-900">
+                    <div className="overflow-y-auto overscroll-contain p-1.5 sm:p-2.5 scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-700 flex-1 min-h-0 bg-white dark:bg-slate-900">
                         {(() => {
                             const section = sections[safeSectionIndex];
                             if (!section) return null;
@@ -317,49 +437,49 @@ export const StructureDropdown: React.FC<{
                                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{section.title}</span>
                                         </div>
                                     )}
-                                    <div 
-                                        className="grid gap-2 p-1.5" 
-                                        style={{ 
-                                            gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))' 
-                                        }}
-                                    >
-                                        {section.items.map((item, j) => (
-                                            <button 
-                                                type="button"
-                                                key={`${id}-${safeSectionIndex}-${j}-${item.latex}`}
-                                                onClick={(e) => { 
-                                                    e.stopPropagation(); 
-                                                    insertMathStructure(item.insertValue); 
-                                                    closeMenu(); 
-                                                }}
-                                                onMouseDown={(e) => e.preventDefault()}
-                                                className="
-                                                    group relative flex flex-col items-center justify-center 
-                                                    min-h-[76px] pt-2 pb-5 px-2 rounded-xl transition-all duration-150 ease-out
-                                                    bg-white dark:bg-slate-800 
-                                                    border border-slate-200 dark:border-slate-700
-                                                    hover:border-blue-500 hover:ring-1 hover:ring-blue-500
-                                                    hover:shadow-md
-                                                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
-                                                    overflow-hidden
-                                                    text-slate-800 dark:text-slate-100 hover:text-slate-950 dark:hover:text-white
-                                                "
-                                                title={item.label}
-                                                aria-label={item.label || item.latex}
-                                            >
-                                                <div className="flex-1 w-full flex items-center justify-center overflow-hidden">
-                                                    <StaticMathPreview latex={item.latex} />
-                                                </div>
-                                                
-                                                {item.label && (
-                                                    <div className="absolute bottom-0 left-0 right-0 py-0.5 px-1 bg-slate-50/90 dark:bg-slate-800/90 border-t border-slate-100 dark:border-slate-700/70 flex justify-center pointer-events-none">
-                                                        <span className="text-[9.5px] font-medium text-slate-500 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate max-w-full">
-                                                            {item.label}
-                                                        </span>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5 p-0.5 sm:p-1">
+                                        {section.items.map((item, j) => {
+                                            const { isWide, isTall } = getMathComplexity(item.latex);
+                                            const spanWide = isWide || (section.items.length === 1);
+                                            return (
+                                                <button 
+                                                    type="button"
+                                                    key={`${id}-${safeSectionIndex}-${j}-${item.latex}`}
+                                                    onClick={(e) => { 
+                                                        e.stopPropagation(); 
+                                                        insertMathStructure(item.insertValue); 
+                                                        closeMenu(); 
+                                                    }}
+                                                    onMouseDown={(e) => e.preventDefault()}
+                                                    className={`
+                                                        group relative flex flex-col items-stretch justify-between
+                                                        ${isTall ? 'min-h-[126px] sm:min-h-[132px]' : 'min-h-[102px] sm:min-h-[108px]'}
+                                                        rounded-xl transition-all duration-150 ease-out
+                                                        bg-white dark:bg-slate-800 
+                                                        border border-slate-200 dark:border-slate-700
+                                                        hover:border-blue-500 hover:ring-1 hover:ring-blue-500
+                                                        hover:shadow-md
+                                                        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500
+                                                        text-slate-800 dark:text-slate-100 hover:text-slate-950 dark:hover:text-white
+                                                        ${spanWide ? 'col-span-2' : ''}
+                                                    `}
+                                                    title={item.label}
+                                                    aria-label={item.label || item.latex}
+                                                >
+                                                    <div className={`flex-1 w-full flex items-center justify-center px-2.5 py-3 overflow-visible ${isTall ? 'min-h-[82px]' : 'min-h-[62px]'}`}>
+                                                        <StaticMathPreview latex={item.latex} />
                                                     </div>
-                                                )}
-                                            </button>
-                                        ))}
+                                                    
+                                                    {item.label && (
+                                                        <div className="w-full py-1.5 px-2 bg-slate-50/95 dark:bg-slate-800/95 border-t border-slate-100 dark:border-slate-700/70 rounded-b-xl flex items-center justify-center pointer-events-none">
+                                                            <span className="text-[10.5px] sm:text-[11px] font-medium leading-snug text-center text-slate-600 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-blue-400 break-words whitespace-normal">
+                                                                {item.label}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             );

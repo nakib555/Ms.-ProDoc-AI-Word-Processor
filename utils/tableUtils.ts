@@ -816,29 +816,42 @@ export interface TableDesignOptionsState {
 }
 
 export interface TablePresetTheme {
+  label: string;
   headerBg: string;
   headerFg: string;
   bandBg: string;
   accentBg: string;
   border: string;
+  firstColFg?: string;
 }
 
 export const TABLE_DESIGN_THEMES: Record<string, TablePresetTheme> = {
   grid: {
+    label: 'Table Grid',
     headerBg: 'transparent',
     headerFg: 'inherit',
     bandBg: 'transparent',
     accentBg: '#f8fafc',
     border: '1px solid #000000',
   },
+  plainMinimal: {
+    label: 'Plain Minimal',
+    headerBg: 'transparent',
+    headerFg: 'inherit',
+    bandBg: '#f8fafc',
+    accentBg: '#f1f5f9',
+    border: '1px solid #cbd5e1',
+  },
   slate: {
+    label: 'Slate Grid',
     headerBg: '#1e293b',
     headerFg: '#ffffff',
     bandBg: '#f1f5f9',
-    accentBg: '#f8fafc',
+    accentBg: '#e2e8f0',
     border: '1px solid #cbd5e1',
   },
   blue: {
+    label: 'Accent Blue',
     headerBg: '#2563eb',
     headerFg: '#ffffff',
     bandBg: '#eff6ff',
@@ -846,6 +859,7 @@ export const TABLE_DESIGN_THEMES: Record<string, TablePresetTheme> = {
     border: '1px solid #bfdbfe',
   },
   orange: {
+    label: 'Accent Orange',
     headerBg: '#ea580c',
     headerFg: '#ffffff',
     bandBg: '#fff7ed',
@@ -853,19 +867,103 @@ export const TABLE_DESIGN_THEMES: Record<string, TablePresetTheme> = {
     border: '1px solid #fed7aa',
   },
   emerald: {
+    label: 'Accent Emerald',
     headerBg: '#0f766e',
     headerFg: '#ffffff',
     bandBg: '#f0fdfa',
     accentBg: '#ccfbf1',
     border: '1px solid #99f6e4',
   },
+  purple: {
+    label: 'Accent Indigo',
+    headerBg: '#4f46e5',
+    headerFg: '#ffffff',
+    bandBg: '#eef2ff',
+    accentBg: '#e0e7ff',
+    border: '1px solid #c7d2fe',
+  },
+  dark: {
+    label: 'Midnight Contrast',
+    headerBg: '#0f172a',
+    headerFg: '#f8fafc',
+    bandBg: '#f8fafc',
+    accentBg: '#e2e8f0',
+    border: '1px solid #475569',
+  },
 };
+
+export interface WordTableCreateOptions {
+  themeKey?: string;
+  headerRow?: boolean;
+  bandedRows?: boolean;
+  cellPadding?: string;
+  border?: string;
+}
+
+export function createWordTableHTML(
+  rows: number,
+  cols: number,
+  options: WordTableCreateOptions = {}
+): string {
+  const safeRows = Math.max(1, Math.min(50, Math.floor(rows)));
+  const safeCols = Math.max(1, Math.min(20, Math.floor(cols)));
+  const themeKey = options.themeKey || 'grid';
+  const theme = TABLE_DESIGN_THEMES[themeKey] || TABLE_DESIGN_THEMES.grid;
+  const headerRow = options.headerRow ?? true;
+  const bandedRows = options.bandedRows ?? true;
+  const cellPadding = options.cellPadding || '6px 10px';
+  const border = options.border || theme.border;
+
+  let html = `<table border="1" data-table-theme="${themeKey}" data-header-row="${headerRow}" data-first-column="false" data-total-row="false" data-last-column="false" data-banded-rows="${bandedRows}" data-banded-cols="false" style="width: 100%; border-collapse: collapse; table-layout: fixed;"><tbody>`;
+  for (let r = 0; r < safeRows; r++) {
+    html += '<tr>';
+    const isHeader = headerRow && r === 0 && theme.headerBg !== 'transparent';
+    const bg = isHeader ? theme.headerBg : '';
+    const fg = isHeader ? theme.headerFg : '';
+    const fw = headerRow && r === 0 && themeKey !== 'grid' ? 'bold' : '';
+    for (let c = 0; c < safeCols; c++) {
+      const styleParts = [
+        `border: ${border}`,
+        `padding: ${cellPadding}`,
+        'vertical-align: top',
+      ];
+      if (bg) styleParts.push(`background-color: ${bg}`);
+      if (fg && fg !== 'inherit') styleParts.push(`color: ${fg}`);
+      if (fw) styleParts.push(`font-weight: ${fw}`);
+      html += `<td style="${styleParts.join('; ')};"><br></td>`;
+    }
+    html += '</tr>';
+  }
+  html += '</tbody></table><p><br></p>';
+  return html;
+}
+
+export function focusInsertedTableFirstCell(root?: Element | null): boolean {
+  if (typeof document === 'undefined') return false;
+  const scope = root || document;
+  const tables = Array.from(scope.querySelectorAll('.prodoc-editor table, table')) as HTMLTableElement[];
+  const lastTable = tables[tables.length - 1];
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0) {
+    const anchorEl = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement;
+    const nearbyTable =
+      (anchorEl?.previousElementSibling?.tagName === 'TABLE' ? (anchorEl.previousElementSibling as HTMLTableElement) : null) ||
+      (anchorEl?.closest('table') as HTMLTableElement | null) ||
+      lastTable;
+    const firstCell = nearbyTable?.querySelector('td, th') as HTMLTableCellElement | null;
+    if (firstCell) {
+      focusTableCellLikeWord(firstCell, false);
+      return true;
+    }
+  }
+  return false;
+}
 
 export function readTableDesignState(table: HTMLTableElement): {
   options: TableDesignOptionsState;
   themeKey: string;
 } {
-  const themeKey = table.getAttribute('data-table-theme') || 'slate';
+  const themeKey = table.getAttribute('data-table-theme') || 'grid';
   const readFlag = (attr: string, fallback: boolean): boolean => {
     const val = table.getAttribute(attr);
     if (val === 'true') return true;
@@ -913,6 +1011,7 @@ export function applyTableDesignOptions(
       const isTotal = options.totalRow && rowCount > 1 && r === rowCount - 1;
       const isFirstCol = options.firstColumn && c === 0;
       const isLastCol = options.lastColumn && colCount > 1 && c + slot.colSpan >= colCount;
+      const manualShading = cell.getAttribute('data-cell-shading');
 
       cell.style.border = theme.border;
       cell.style.borderTop = '';
@@ -922,27 +1021,857 @@ export function applyTableDesignOptions(
       cell.style.fontWeight = 'normal';
 
       if (isHeader) {
-        cell.style.backgroundColor = theme.headerBg;
-        cell.style.color = theme.headerFg;
+        cell.style.backgroundColor = manualShading || theme.headerBg;
+        cell.style.color = manualShading ? '' : theme.headerFg;
         cell.style.fontWeight = 'bold';
       } else if (isTotal) {
         cell.style.fontWeight = 'bold';
         cell.style.borderTop = '2px double #475569';
         cell.style.borderBottom = '2px solid #475569';
-        cell.style.backgroundColor = theme.accentBg;
+        cell.style.backgroundColor = manualShading || theme.accentBg;
       } else {
         const bodyRowIndex = options.headerRow ? r - 1 : r;
         const rowBanded = options.bandedRows && bodyRowIndex % 2 === 1;
         const colBanded = options.bandedCols && c % 2 === 1;
-        if (rowBanded || colBanded) {
+        if (manualShading) {
+          cell.style.backgroundColor = manualShading;
+        } else if (rowBanded || colBanded) {
           cell.style.backgroundColor = theme.bandBg;
         }
         if (isFirstCol || isLastCol) {
           cell.style.fontWeight = 'bold';
+          if (!manualShading && theme.accentBg && themeKey !== 'grid') {
+            cell.style.backgroundColor = theme.accentBg;
+          }
         }
       }
     }
   }
+}
+
+export type BorderPresetMode =
+  | 'all'
+  | 'outside'
+  | 'inside'
+  | 'insideH'
+  | 'insideV'
+  | 'top'
+  | 'bottom'
+  | 'left'
+  | 'right'
+  | 'topBottom'
+  | 'diagDown'
+  | 'diagUp'
+  | 'none';
+
+export function applyTableBorders(
+  table: HTMLTableElement,
+  mode: BorderPresetMode,
+  borderSpec: string,
+  targetCells?: HTMLTableCellElement[]
+): void {
+  const grid = buildTableGrid(table);
+  if (grid.rows.length === 0 || grid.colCount === 0) return;
+
+  const selected = targetCells && targetCells.length > 0 ? targetCells : getSelectedTableCells(table);
+  const useSelection = selected.length > 1;
+  const selectedSet = new Set(selected);
+
+  let minR = 0;
+  let maxR = grid.rows.length - 1;
+  let minC = 0;
+  let maxC = grid.colCount - 1;
+
+  if (useSelection) {
+    minR = Infinity;
+    maxR = -1;
+    minC = Infinity;
+    maxC = -1;
+    selected.forEach((cell) => {
+      const pos = getCellGridPosition(table, cell);
+      if (!pos) return;
+      minR = Math.min(minR, pos.rowIndex);
+      maxR = Math.max(maxR, pos.rowIndex + pos.rowSpan - 1);
+      minC = Math.min(minC, pos.colIndex);
+      maxC = Math.max(maxC, pos.colIndex + pos.colSpan - 1);
+    });
+  } else if (selected.length === 1 && (mode === 'top' || mode === 'bottom' || mode === 'left' || mode === 'right' || mode === 'diagDown' || mode === 'diagUp')) {
+    const pos = getCellGridPosition(table, selected[0]);
+    if (pos) {
+      minR = pos.rowIndex;
+      maxR = pos.rowIndex + pos.rowSpan - 1;
+      minC = pos.colIndex;
+      maxC = pos.colIndex + pos.colSpan - 1;
+    }
+  }
+
+  const visited = new Set<HTMLTableCellElement>();
+  const colorMatch = borderSpec.match(/#[0-9a-f]{3,6}|rgba?\([^)]+\)/i);
+  const strokeColor = colorMatch ? colorMatch[0] : '#334155';
+
+  for (let r = minR; r <= maxR && r < grid.rows.length; r++) {
+    for (let c = minC; c <= maxC && c < grid.colCount; c++) {
+      const slot = grid.matrix[r][c];
+      if (!slot || !slot.isOrigin) continue;
+      if (useSelection && !selectedSet.has(slot.cell)) continue;
+      if (visited.has(slot.cell)) continue;
+      visited.add(slot.cell);
+
+      const cell = slot.cell;
+      const cellTop = r === minR;
+      const cellBottom = r + slot.rowSpan - 1 >= maxR;
+      const cellLeft = c === minC;
+      const cellRight = c + slot.colSpan - 1 >= maxC;
+
+      if (mode === 'none') {
+        cell.style.border = 'none';
+        cell.style.borderTop = 'none';
+        cell.style.borderRight = 'none';
+        cell.style.borderBottom = 'none';
+        cell.style.borderLeft = 'none';
+        cell.style.backgroundImage = '';
+      } else if (mode === 'all') {
+        cell.style.border = borderSpec;
+      } else if (mode === 'outside') {
+        if (cellTop) cell.style.borderTop = borderSpec;
+        if (cellBottom) cell.style.borderBottom = borderSpec;
+        if (cellLeft) cell.style.borderLeft = borderSpec;
+        if (cellRight) cell.style.borderRight = borderSpec;
+      } else if (mode === 'inside') {
+        if (!cellTop) cell.style.borderTop = borderSpec;
+        if (!cellBottom) cell.style.borderBottom = borderSpec;
+        if (!cellLeft) cell.style.borderLeft = borderSpec;
+        if (!cellRight) cell.style.borderRight = borderSpec;
+      } else if (mode === 'insideH') {
+        if (!cellTop) cell.style.borderTop = borderSpec;
+        if (!cellBottom) cell.style.borderBottom = borderSpec;
+      } else if (mode === 'insideV') {
+        if (!cellLeft) cell.style.borderLeft = borderSpec;
+        if (!cellRight) cell.style.borderRight = borderSpec;
+      } else if (mode === 'top') {
+        if (cellTop || (!useSelection && selected.length === 1)) cell.style.borderTop = borderSpec;
+      } else if (mode === 'bottom') {
+        if (cellBottom || (!useSelection && selected.length === 1)) cell.style.borderBottom = borderSpec;
+      } else if (mode === 'left') {
+        if (cellLeft || (!useSelection && selected.length === 1)) cell.style.borderLeft = borderSpec;
+      } else if (mode === 'right') {
+        if (cellRight || (!useSelection && selected.length === 1)) cell.style.borderRight = borderSpec;
+      } else if (mode === 'topBottom') {
+        if (cellTop) cell.style.borderTop = borderSpec;
+        if (cellBottom) cell.style.borderBottom = borderSpec;
+      } else if (mode === 'diagDown') {
+        const svg = encodeURIComponent(
+          `<svg xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none' viewBox='0 0 100 100'><line x1='0' y1='0' x2='100' y2='100' stroke='${strokeColor}' stroke-width='2'/></svg>`
+        );
+        cell.style.backgroundImage = `url("data:image/svg+xml,${svg}")`;
+        cell.style.backgroundRepeat = 'no-repeat';
+        cell.style.backgroundSize = '100% 100%';
+      } else if (mode === 'diagUp') {
+        const svg = encodeURIComponent(
+          `<svg xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none' viewBox='0 0 100 100'><line x1='0' y1='100' x2='100' y2='0' stroke='${strokeColor}' stroke-width='2'/></svg>`
+        );
+        cell.style.backgroundImage = `url("data:image/svg+xml,${svg}")`;
+        cell.style.backgroundRepeat = 'no-repeat';
+        cell.style.backgroundSize = '100% 100%';
+      }
+    }
+  }
+}
+
+/**
+ * Split a cell into arbitrary rows x cols preserving rectangular table geometry.
+ */
+export function splitTableCellCustom(
+  table: HTMLTableElement,
+  cell: HTMLTableCellElement,
+  targetCols: number,
+  targetRows: number,
+  mergeBeforeSplit = false
+): boolean {
+  const anchorCell = cell;
+  if (mergeBeforeSplit && getSelectedTableCells(table).length > 1) {
+    mergeTableCells(table, anchorCell);
+  }
+
+  const cols = Math.max(1, Math.min(10, Math.floor(targetCols)));
+  const rows = Math.max(1, Math.min(10, Math.floor(targetRows)));
+  if (cols === 1 && rows === 1) return false;
+
+  // Step 1: Split columns cleanly
+  if (cols > 1) {
+    const pos = getCellGridPosition(table, anchorCell);
+    if (!pos) return false;
+    if (pos.colSpan >= cols) {
+      const baseSpan = Math.floor(pos.colSpan / cols);
+      let rem = pos.colSpan % cols;
+      anchorCell.colSpan = baseSpan + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem--;
+      let insertAfter: HTMLTableCellElement = anchorCell;
+      for (let i = 1; i < cols; i++) {
+        const nc = document.createElement(anchorCell.tagName.toLowerCase()) as HTMLTableCellElement;
+        copyTemplateCellStyle(anchorCell, nc);
+        nc.colSpan = baseSpan + (rem > 0 ? 1 : 0);
+        if (rem > 0) rem--;
+        if (pos.rowSpan > 1) nc.rowSpan = pos.rowSpan;
+        nc.style.width = '';
+        nc.innerHTML = '<br>';
+        insertAfter.parentNode?.insertBefore(nc, insertAfter.nextSibling);
+        insertAfter = nc;
+      }
+    } else {
+      const extraColsNeeded = cols - pos.colSpan;
+      const grid = buildTableGrid(table);
+      for (let r = 0; r < grid.rows.length; r++) {
+        if (r === pos.rowIndex) continue;
+        const slot = grid.matrix[r][pos.colIndex];
+        if (slot && slot.originRow === r) {
+          slot.cell.colSpan = (slot.cell.colSpan || 1) + extraColsNeeded;
+        }
+      }
+      anchorCell.colSpan = 1;
+      let insertAfter: HTMLTableCellElement = anchorCell;
+      for (let i = 1; i < cols; i++) {
+        const nc = document.createElement(anchorCell.tagName.toLowerCase()) as HTMLTableCellElement;
+        copyTemplateCellStyle(anchorCell, nc);
+        if (pos.rowSpan > 1) nc.rowSpan = pos.rowSpan;
+        nc.style.width = '';
+        nc.innerHTML = '<br>';
+        insertAfter.parentNode?.insertBefore(nc, insertAfter.nextSibling);
+        insertAfter = nc;
+      }
+    }
+  }
+
+  // Step 2: Split rows across all resulting horizontal cells in that block
+  if (rows > 1) {
+    const pos = getCellGridPosition(table, anchorCell);
+    if (!pos) return false;
+    const grid = buildTableGrid(table);
+    const parentRow = anchorCell.closest('tr') as HTMLTableRowElement | null;
+    if (!parentRow || !parentRow.parentElement) return false;
+
+    // Gather all sibling cells created horizontally during col split
+    const splitRowCells: HTMLTableCellElement[] = [];
+    for (let c = pos.colIndex; c < pos.colIndex + cols && c < grid.colCount; c++) {
+      const s = grid.matrix[pos.rowIndex][c];
+      if (s && s.isOrigin && !splitRowCells.includes(s.cell)) {
+        splitRowCells.push(s.cell);
+      }
+    }
+
+    if (pos.rowSpan >= rows) {
+      // Distribute existing rowSpan across rows in the table
+      const baseRS = Math.floor(pos.rowSpan / rows);
+      let remRS = pos.rowSpan % rows;
+      const firstRS = baseRS + (remRS > 0 ? 1 : 0);
+      if (remRS > 0) remRS--;
+      splitRowCells.forEach((sc) => {
+        sc.rowSpan = firstRS;
+      });
+      let cursorRowOffset = firstRS;
+      for (let rStep = 1; rStep < rows; rStep++) {
+        const spanForStep = baseRS + (remRS > 0 ? 1 : 0);
+        if (remRS > 0) remRS--;
+        const targetRow = grid.rows[pos.rowIndex + cursorRowOffset];
+        if (targetRow) {
+          let beforeNode: HTMLTableCellElement | null = null;
+          for (let c = pos.colIndex + cols; c < grid.colCount; c++) {
+            const s = grid.matrix[pos.rowIndex + cursorRowOffset][c];
+            if (s && s.isOrigin && s.cell.parentElement === targetRow) {
+              beforeNode = s.cell;
+              break;
+            }
+          }
+          splitRowCells.forEach((sc) => {
+            const nc = document.createElement(targetRow.parentElement?.tagName === 'THEAD' ? 'th' : 'td') as HTMLTableCellElement;
+            copyTemplateCellStyle(sc, nc);
+            if (sc.colSpan > 1) nc.colSpan = sc.colSpan;
+            if (spanForStep > 1) nc.rowSpan = spanForStep;
+            nc.innerHTML = '<br>';
+            targetRow.insertBefore(nc, beforeNode);
+          });
+        }
+        cursorRowOffset += spanForStep;
+      }
+    } else {
+      // Insert new physical rows directly below parentRow and increase rowSpan of non-split cells in parentRow
+      const extraRows = rows - pos.rowSpan;
+      for (let c = 0; c < grid.colCount; c++) {
+        if (c >= pos.colIndex && c < pos.colIndex + cols) continue;
+        const slot = grid.matrix[pos.rowIndex][c];
+        if (slot) {
+          slot.cell.rowSpan = (slot.cell.rowSpan || 1) + extraRows;
+          c += slot.colSpan - 1;
+        }
+      }
+      splitRowCells.forEach((sc) => {
+        sc.rowSpan = 1;
+      });
+      let insertAfterRow: HTMLTableRowElement = parentRow;
+      for (let rStep = 1; rStep < rows; rStep++) {
+        const newTr = document.createElement('tr');
+        splitRowCells.forEach((sc) => {
+          const nc = document.createElement('td') as HTMLTableCellElement;
+          copyTemplateCellStyle(sc, nc);
+          if (sc.colSpan > 1) nc.colSpan = sc.colSpan;
+          nc.innerHTML = '<br>';
+          newTr.appendChild(nc);
+        });
+        insertAfterRow.parentElement?.insertBefore(newTr, insertAfterRow.nextSibling);
+        insertAfterRow = newTr;
+      }
+    }
+  }
+
+  clearSelectedCellHighlights(table);
+  focusTableCellLikeWord(anchorCell, false);
+  return true;
+}
+
+/**
+ * MS Word Split Table: splits table immediately above `row`, clamping crossing rowSpans
+ * and removing transient pagination attributes.
+ */
+export function splitTableAtRow(
+  table: HTMLTableElement,
+  row: HTMLTableRowElement
+): HTMLTableElement | null {
+  const grid = buildTableGrid(table);
+  const rowIndex = grid.rows.indexOf(row);
+  if (rowIndex <= 0) return null;
+
+  // Clamp any rowSpans from rows < rowIndex that extend into >= rowIndex
+  const seenSpanners = new Set<HTMLTableCellElement>();
+  for (let r = 0; r < rowIndex; r++) {
+    for (let c = 0; c < grid.colCount; c++) {
+      const slot = grid.matrix[r][c];
+      if (!slot || seenSpanners.has(slot.cell)) continue;
+      if (slot.originRow + slot.rowSpan > rowIndex) {
+        seenSpanners.add(slot.cell);
+        const keepRows = Math.max(1, rowIndex - slot.originRow);
+        const moveRows = Math.max(1, slot.originRow + slot.rowSpan - rowIndex);
+        slot.cell.rowSpan = keepRows;
+
+        // Materialize replacement cell at rowIndex in original column order
+        let beforeNode: HTMLTableCellElement | null = null;
+        for (let k = slot.originCol + slot.colSpan; k < grid.colCount; k++) {
+          const nextSlot = grid.matrix[rowIndex][k];
+          if (nextSlot && nextSlot.isOrigin && nextSlot.cell.parentElement === row) {
+            beforeNode = nextSlot.cell;
+            break;
+          }
+        }
+        const replacement = document.createElement(slot.cell.tagName.toLowerCase()) as HTMLTableCellElement;
+        copyTemplateCellStyle(slot.cell, replacement);
+        if (slot.colSpan > 1) replacement.colSpan = slot.colSpan;
+        if (moveRows > 1) replacement.rowSpan = moveRows;
+        replacement.innerHTML = '<br>';
+        row.insertBefore(replacement, beforeNode);
+      }
+    }
+  }
+
+  const newTable = table.cloneNode(false) as HTMLTableElement;
+  newTable.removeAttribute('id');
+  newTable.removeAttribute('data-split-bottom');
+  newTable.removeAttribute('data-continuation');
+
+  const newBody = document.createElement('tbody');
+  const allRows = Array.from(table.rows);
+  for (let i = rowIndex; i < allRows.length; i++) {
+    const movingRow = allRows[i];
+    // Convert any <th> in moved data section if parent wasn't thead? Keep existing tag unless needed.
+    newBody.appendChild(movingRow);
+  }
+  newTable.appendChild(newBody);
+
+  const spacer = document.createElement('p');
+  spacer.innerHTML = '<br>';
+  table.parentNode?.insertBefore(spacer, table.nextSibling);
+  table.parentNode?.insertBefore(newTable, spacer.nextSibling);
+
+  clearSelectedCellHighlights(table);
+  clearSelectedCellHighlights(newTable);
+  const firstCell = newTable.querySelector('td, th') as HTMLTableCellElement | null;
+  if (firstCell) focusTableCellLikeWord(firstCell, false);
+  return newTable;
+}
+
+/**
+ * MS Word Delete Cells dialog action: shiftLeft, shiftUp, entire row, or entire column.
+ */
+export function deleteTableCellsWithShift(
+  table: HTMLTableElement,
+  refCell: HTMLTableCellElement,
+  mode: 'shiftLeft' | 'shiftUp' | 'row' | 'col'
+): { tableRemoved: boolean } {
+  if (mode === 'row') return deleteTableRow(table, refCell);
+  if (mode === 'col') return deleteTableColumn(table, refCell);
+
+  const selected = getSelectedTableCells(table);
+  const targets = selected.length > 0 ? selected : [refCell];
+
+  if (mode === 'shiftLeft') {
+    const byRow = new Map<HTMLTableRowElement, HTMLTableCellElement[]>();
+    targets.forEach((cell) => {
+      const tr = cell.closest('tr') as HTMLTableRowElement | null;
+      if (!tr) return;
+      const list = byRow.get(tr) || [];
+      list.push(cell);
+      byRow.set(tr, list);
+    });
+
+    byRow.forEach((cells, tr) => {
+      const template = cells[cells.length - 1];
+      const totalSpanRemoved = cells.reduce((acc, c) => acc + (c.colSpan || 1), 0);
+      if (cells.length >= tr.cells.length) {
+        tr.remove();
+        return;
+      }
+      cells.forEach((c) => c.remove());
+      for (let i = 0; i < totalSpanRemoved; i++) {
+        const blank = document.createElement(template.tagName.toLowerCase()) as HTMLTableCellElement;
+        copyTemplateCellStyle(template, blank);
+        blank.innerHTML = '<br>';
+        tr.appendChild(blank);
+      }
+    });
+
+    if (table.rows.length === 0) {
+      const editorEl = table.closest('.prodoc-editor');
+      table.remove();
+      ensureEditorHasBlock(editorEl);
+      return { tableRemoved: true };
+    }
+    clearSelectedCellHighlights(table);
+    const first = table.querySelector('td, th') as HTMLTableCellElement | null;
+    if (first) focusTableCellLikeWord(first, false);
+    return { tableRemoved: false };
+  }
+
+  // shiftUp: shift cell contents upward within the affected logical columns
+  const grid = buildTableGrid(table);
+  const affectedCols = new Set<number>();
+  const colMinRow = new Map<number, number>();
+  const colDeleteCount = new Map<number, number>();
+
+  targets.forEach((cell) => {
+    const pos = getCellGridPosition(table, cell);
+    if (!pos) return;
+    for (let dc = 0; dc < pos.colSpan; dc++) {
+      const colIdx = pos.colIndex + dc;
+      affectedCols.add(colIdx);
+      const prevMin = colMinRow.get(colIdx);
+      colMinRow.set(colIdx, prevMin === undefined ? pos.rowIndex : Math.min(prevMin, pos.rowIndex));
+      colDeleteCount.set(colIdx, (colDeleteCount.get(colIdx) || 0) + pos.rowSpan);
+    }
+  });
+
+  affectedCols.forEach((colIdx) => {
+    const startRow = colMinRow.get(colIdx) ?? 0;
+    const shiftBy = Math.max(1, colDeleteCount.get(colIdx) ?? 1);
+    for (let r = startRow; r < grid.rows.length; r++) {
+      const destSlot = grid.matrix[r][colIdx];
+      if (!destSlot || !destSlot.isOrigin) continue;
+      const srcRow = r + shiftBy;
+      const srcSlot = srcRow < grid.rows.length ? grid.matrix[srcRow][colIdx] : null;
+      if (srcSlot && srcSlot.isOrigin) {
+        destSlot.cell.innerHTML = srcSlot.cell.innerHTML || '<br>';
+      } else {
+        destSlot.cell.innerHTML = '<br>';
+      }
+    }
+  });
+
+  clearSelectedCellHighlights(table);
+  focusTableCellLikeWord(refCell, false);
+  return { tableRemoved: false };
+}
+
+/**
+ * MS Word Convert Table to Text: replaces table cleanly with paragraph blocks.
+ */
+export function convertTableToText(
+  table: HTMLTableElement,
+  separator: 'paragraph' | 'tabs' | 'commas' | string
+): boolean {
+  const parent = table.parentNode;
+  if (!parent) return false;
+  const doc = table.ownerDocument || document;
+  const fragment = doc.createDocumentFragment();
+  let firstParagraph: HTMLParagraphElement | null = null;
+
+  const sepText =
+    separator === 'tabs'
+      ? '\t'
+      : separator === 'commas'
+      ? ', '
+      : separator === 'paragraph'
+      ? ''
+      : separator;
+
+  Array.from(table.rows).forEach((row) => {
+    if (separator === 'paragraph') {
+      Array.from(row.cells).forEach((cell) => {
+        const p = doc.createElement('p');
+        const txt = (cell.textContent || '').trim();
+        p.textContent = txt || '';
+        if (!txt) p.innerHTML = '<br>';
+        if (!firstParagraph) firstParagraph = p;
+        fragment.appendChild(p);
+      });
+    } else {
+      const p = doc.createElement('p');
+      const parts = Array.from(row.cells).map((c) => (c.textContent || '').replace(/\s+/g, ' ').trim());
+      const line = parts.join(sepText);
+      if (line) p.textContent = line;
+      else p.innerHTML = '<br>';
+      if (!firstParagraph) firstParagraph = p;
+      fragment.appendChild(p);
+    }
+  });
+
+  if (!firstParagraph) {
+    const p = doc.createElement('p');
+    p.innerHTML = '<br>';
+    firstParagraph = p;
+    fragment.appendChild(p);
+  }
+
+  parent.replaceChild(fragment, table);
+  if (firstParagraph) {
+    const sel = window.getSelection();
+    if (sel) {
+      const r = doc.createRange();
+      r.setStart(firstParagraph, 0);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+  }
+  return true;
+}
+
+export interface TableSortCriterion {
+  colIndex: number;
+  type: 'auto' | 'text' | 'number' | 'date';
+  direction: 'asc' | 'desc';
+}
+
+function parseSortableNumber(raw: string): number | null {
+  const cleaned = raw.replace(/[$,\s%]/g, '').replace(/^\((.+)\)$/, '-$1');
+  if (!cleaned || !/^[-+]?\d*\.?\d+$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseSortableDate(raw: string): number | null {
+  if (!raw || /^\d+$/.test(raw.trim())) return null;
+  if (!/[/-]|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(raw)) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Multi-column logical-grid table sort (handles colSpan + <thead> + date/number/text/auto).
+ */
+export function sortTableRows(
+  table: HTMLTableElement,
+  criteria: TableSortCriterion[],
+  excludeHeader: boolean = true
+): boolean {
+  const grid = buildTableGrid(table);
+  if (grid.rows.length <= 1) return false;
+
+  const hasExplicitThead = !!table.tHead && table.tHead.rows.length > 0;
+  const theadCount = hasExplicitThead ? table.tHead!.rows.length : 0;
+  const startSortIdx = excludeHeader ? Math.max(1, theadCount) : theadCount;
+  if (startSortIdx >= grid.rows.length) return false;
+
+  const indexedRows = grid.rows.slice(startSortIdx).map((row, offset) => ({
+    row,
+    slots: grid.matrix[startSortIdx + offset],
+  }));
+
+  const activeCriteria = criteria.length > 0 ? criteria : [{ colIndex: 0, type: 'auto' as const, direction: 'asc' as const }];
+
+  indexedRows.sort((a, b) => {
+    for (const crit of activeCriteria) {
+      const cellA = a.slots[crit.colIndex]?.cell;
+      const cellB = b.slots[crit.colIndex]?.cell;
+      const textA = (cellA?.textContent || '').trim();
+      const textB = (cellB?.textContent || '').trim();
+      const dir = crit.direction === 'desc' ? -1 : 1;
+
+      if (crit.type === 'number' || crit.type === 'auto') {
+        const numA = parseSortableNumber(textA);
+        const numB = parseSortableNumber(textB);
+        if (numA !== null && numB !== null) {
+          if (numA !== numB) return (numA - numB) * dir;
+          continue;
+        }
+      }
+
+      if (crit.type === 'date' || crit.type === 'auto') {
+        const dateA = parseSortableDate(textA);
+        const dateB = parseSortableDate(textB);
+        if (dateA !== null && dateB !== null) {
+          if (dateA !== dateB) return (dateA - dateB) * dir;
+          continue;
+        }
+      }
+
+      const cmp = textA.localeCompare(textB, undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return cmp * dir;
+    }
+    return 0;
+  });
+
+  const parent = indexedRows[0]?.row.parentNode || getOrCreateTBody(table);
+  indexedRows.forEach(({ row }) => row.remove());
+  indexedRows.forEach(({ row }) => parent.appendChild(row));
+  return true;
+}
+
+export function applyTableCellMargins(
+  table: HTMLTableElement,
+  margins: { top: number; bottom: number; left: number; right: number },
+  cellSpacingPx?: number
+): void {
+  const cells = Array.from(table.querySelectorAll('td, th')) as HTMLTableCellElement[];
+  cells.forEach((cell) => {
+    cell.style.padding = '';
+    cell.style.paddingTop = `${Math.max(0, margins.top)}px`;
+    cell.style.paddingBottom = `${Math.max(0, margins.bottom)}px`;
+    cell.style.paddingLeft = `${Math.max(0, margins.left)}px`;
+    cell.style.paddingRight = `${Math.max(0, margins.right)}px`;
+  });
+  if (typeof cellSpacingPx === 'number') {
+    if (cellSpacingPx > 0) {
+      table.style.borderCollapse = 'separate';
+      table.style.borderSpacing = `${cellSpacingPx}px`;
+    } else {
+      table.style.borderCollapse = 'collapse';
+      table.style.borderSpacing = '';
+    }
+  }
+}
+
+export function cycleTableTextDirection(cells: HTMLTableCellElement[]): 'horizontal-tb' | 'vertical-rl' | 'vertical-lr' {
+  const first = cells[0];
+  const current = first?.style.writingMode || 'horizontal-tb';
+  const next: 'horizontal-tb' | 'vertical-rl' | 'vertical-lr' =
+    current === 'horizontal-tb' || !current
+      ? 'vertical-rl'
+      : current === 'vertical-rl'
+      ? 'vertical-lr'
+      : 'horizontal-tb';
+
+  cells.forEach((cell) => {
+    cell.style.transform = '';
+    if (next === 'horizontal-tb') {
+      cell.style.writingMode = '';
+      cell.style.textOrientation = '';
+    } else {
+      cell.style.writingMode = next;
+      cell.style.textOrientation = 'mixed';
+    }
+  });
+  return next;
+}
+
+export function toggleRepeatHeaderRow(table: HTMLTableElement, force?: boolean): boolean {
+  const current = table.getAttribute('data-repeat-header') === 'true';
+  const next = typeof force === 'boolean' ? force : !current;
+  if (next) {
+    table.setAttribute('data-repeat-header', 'true');
+  } else {
+    table.removeAttribute('data-repeat-header');
+  }
+  return next;
+}
+
+export function formatFormulaNumber(val: number, numberFormat: string): string {
+  if (!Number.isFinite(val)) return '0';
+  switch (numberFormat) {
+    case '%':
+      return `${(val * 100).toFixed(2)}%`;
+    case '$':
+      return `$${val.toFixed(2)}`;
+    case '0.00':
+      return val.toFixed(2);
+    case '0':
+      return String(Math.round(val));
+    default:
+      return String(Number(val.toFixed(4)));
+  }
+}
+
+function collectPositionalValues(
+  table: HTMLTableElement,
+  targetRow: number,
+  targetCol: number,
+  direction: 'ABOVE' | 'BELOW' | 'LEFT' | 'RIGHT'
+): number[] {
+  const grid = buildTableGrid(table);
+  const seen = new Set<HTMLTableCellElement>();
+  const nums: number[] = [];
+
+  const pushCell = (r: number, c: number) => {
+    const slot = grid.matrix[r]?.[c];
+    if (!slot || seen.has(slot.cell)) return;
+    seen.add(slot.cell);
+    const raw = (slot.cell.textContent || '').trim();
+    const num = parseSortableNumber(raw);
+    if (num !== null) nums.push(num);
+  };
+
+  if (direction === 'ABOVE') {
+    for (let r = targetRow - 1; r >= 0; r--) pushCell(r, targetCol);
+  } else if (direction === 'BELOW') {
+    for (let r = targetRow + 1; r < grid.rows.length; r++) pushCell(r, targetCol);
+  } else if (direction === 'LEFT') {
+    for (let c = targetCol - 1; c >= 0; c--) pushCell(targetRow, c);
+  } else if (direction === 'RIGHT') {
+    for (let c = targetCol + 1; c < grid.colCount; c++) pushCell(targetRow, c);
+  }
+  return nums;
+}
+
+/**
+ * Evaluates MS Word positional formulas (`=SUM(ABOVE)`, `=AVERAGE(LEFT)`, etc.)
+ * without requiring spreadsheet coordinates. Returns `null` if formula is not purely positional.
+ */
+export function evaluateWordPositionalFormula(
+  table: HTMLTableElement,
+  targetRow: number,
+  targetCol: number,
+  formulaStr: string,
+  numberFormat: string = ''
+): { numericValue: number; formatted: string } | null {
+  const match = formulaStr.trim().match(/^=?\s*(SUM|AVERAGE|COUNT|MAX|MIN|PRODUCT)\s*\(\s*(ABOVE|BELOW|LEFT|RIGHT)\s*\)\s*$/i);
+  if (!match) return null;
+
+  const fn = match[1].toUpperCase();
+  const dir = match[2].toUpperCase() as 'ABOVE' | 'BELOW' | 'LEFT' | 'RIGHT';
+  const vals = collectPositionalValues(table, targetRow, targetCol, dir);
+
+  let result = 0;
+  if (fn === 'SUM') {
+    result = vals.reduce((a, b) => a + b, 0);
+  } else if (fn === 'AVERAGE') {
+    result = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+  } else if (fn === 'COUNT') {
+    result = vals.length;
+  } else if (fn === 'MAX') {
+    result = vals.length > 0 ? Math.max(...vals) : 0;
+  } else if (fn === 'MIN') {
+    result = vals.length > 0 ? Math.min(...vals) : 0;
+  } else if (fn === 'PRODUCT') {
+    result = vals.length > 0 ? vals.reduce((a, b) => a * b, 1) : 0;
+  }
+
+  return {
+    numericValue: result,
+    formatted: formatFormulaNumber(result, numberFormat),
+  };
+}
+
+export function suggestWordPositionalFormula(
+  table: HTMLTableElement,
+  cell: HTMLTableCellElement
+): string {
+  const pos = getCellGridPosition(table, cell);
+  if (!pos) return '=SUM(ABOVE)';
+  const above = collectPositionalValues(table, pos.rowIndex, pos.colIndex, 'ABOVE');
+  if (above.length > 0) return '=SUM(ABOVE)';
+  const left = collectPositionalValues(table, pos.rowIndex, pos.colIndex, 'LEFT');
+  if (left.length > 0) return '=SUM(LEFT)';
+  return '=SUM(ABOVE)';
+}
+
+/**
+ * Recalculates all cells marked with `data-formula` inside `table` (MS Word F9 behavior).
+ */
+export function recalculateTableFormulas(table: HTMLTableElement): number {
+  const formulaCells = Array.from(table.querySelectorAll('td[data-formula], th[data-formula]')) as HTMLTableCellElement[];
+  let updated = 0;
+  formulaCells.forEach((cell) => {
+    const formula = cell.getAttribute('data-formula');
+    if (!formula) return;
+    const format = cell.getAttribute('data-formula-format') || '';
+    const pos = getCellGridPosition(table, cell);
+    if (!pos) return;
+
+    const positional = evaluateWordPositionalFormula(table, pos.rowIndex, pos.colIndex, formula, format);
+    if (positional) {
+      cell.textContent = positional.formatted;
+      cell.setAttribute('data-formula-result', positional.formatted);
+      updated++;
+    }
+  });
+  return updated;
+}
+
+/**
+ * Draw Table helper: clicks inside a cell split it horizontally or vertically based on click geometry.
+ */
+export function drawTableSplitByPoint(
+  table: HTMLTableElement,
+  cell: HTMLTableCellElement,
+  clientX: number,
+  clientY: number
+): boolean {
+  const rect = cell.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const dx = Math.abs(clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+  const dy = Math.abs(clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+  // If user clicked closer to top/bottom center -> horizontal line splitting cell into 2 rows
+  if (dy < dx) {
+    return splitTableCellCustom(table, cell, 1, 2, false);
+  }
+  return splitTableCellCustom(table, cell, 2, 1, false);
+}
+
+/**
+ * Eraser helper: clicks near an internal cell edge merge across that edge.
+ */
+export function eraseTableBorderByPoint(
+  table: HTMLTableElement,
+  cell: HTMLTableCellElement,
+  clientX: number,
+  clientY: number
+): boolean {
+  const rect = cell.getBoundingClientRect();
+  const pos = getCellGridPosition(table, cell);
+  if (!pos || rect.width <= 0 || rect.height <= 0) return false;
+
+  const distLeft = Math.abs(clientX - rect.left);
+  const distRight = Math.abs(rect.right - clientX);
+  const distTop = Math.abs(clientY - rect.top);
+  const distBottom = Math.abs(rect.bottom - clientY);
+  const minDist = Math.min(distLeft, distRight, distTop, distBottom);
+
+  const grid = buildTableGrid(table);
+  let partner: HTMLTableCellElement | null = null;
+
+  if (minDist === distRight && pos.colIndex + pos.colSpan < grid.colCount) {
+    partner = grid.matrix[pos.rowIndex][pos.colIndex + pos.colSpan]?.cell || null;
+  } else if (minDist === distLeft && pos.colIndex > 0) {
+    partner = grid.matrix[pos.rowIndex][pos.colIndex - 1]?.cell || null;
+  } else if (minDist === distBottom && pos.rowIndex + pos.rowSpan < grid.rows.length) {
+    partner = grid.matrix[pos.rowIndex + pos.rowSpan][pos.colIndex]?.cell || null;
+  } else if (minDist === distTop && pos.rowIndex > 0) {
+    partner = grid.matrix[pos.rowIndex - 1][pos.colIndex]?.cell || null;
+  }
+
+  if (!partner || partner === cell) {
+    // Fallback to right neighbor if possible
+    return mergeTableCells(table, cell);
+  }
+
+  selectTableCellsRect(table, cell, partner);
+  return mergeTableCells(table, cell);
 }
 
 export function normalizeBorderColorValue(borderValue: string): string {
@@ -962,4 +1891,271 @@ export function normalizeBorderColorValue(borderValue: string): string {
   }
   if (borderValue.toLowerCase().includes('black')) return '#000000';
   return '#cbd5e1';
+}
+
+function escapeMatrixCellHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/\r?\n/g, '<br>');
+}
+
+function measureIntrinsicCellContentWidth(cell: HTMLTableCellElement): number {
+  const text = (cell.textContent || '').replace(/\u00a0/g, ' ').trim();
+  const computed = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+    ? window.getComputedStyle(cell)
+    : null;
+  const parsePx = (v?: string | null) => {
+    if (!v) return 0;
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const padLeft = parsePx(cell.style.paddingLeft) || parsePx(computed?.paddingLeft) || 10;
+  const padRight = parsePx(cell.style.paddingRight) || parsePx(computed?.paddingRight) || 10;
+  const horizontalChrome = padLeft + padRight + 8;
+
+  let measuredTextWidth = 0;
+  if (text.length > 0 && typeof document !== 'undefined') {
+    const probe = document.createElement('span');
+    probe.style.position = 'fixed';
+    probe.style.left = '-99999px';
+    probe.style.top = '-99999px';
+    probe.style.whiteSpace = 'pre';
+    probe.style.visibility = 'hidden';
+    if (computed?.font) {
+      probe.style.font = computed.font;
+    } else {
+      probe.style.fontFamily = computed?.fontFamily || 'Calibri, Inter, sans-serif';
+      probe.style.fontSize = computed?.fontSize || '11pt';
+      probe.style.fontWeight = cell.tagName === 'TH' ? '700' : (computed?.fontWeight || '400');
+    }
+    probe.textContent = text;
+    document.body.appendChild(probe);
+    const rectWidth = probe.getBoundingClientRect().width || probe.offsetWidth || 0;
+    probe.remove();
+    measuredTextWidth = rectWidth > 0 ? rectWidth : text.length * 8.2;
+  }
+
+  let mediaWidth = 0;
+  cell.querySelectorAll('img, math-field, svg').forEach((node) => {
+    const el = node as HTMLElement;
+    const w = el.getBoundingClientRect?.().width || el.offsetWidth || parsePx(el.style.width) || 0;
+    if (w > mediaWidth) mediaWidth = w;
+  });
+
+  return Math.ceil(Math.max(measuredTextWidth, mediaWidth) + horizontalChrome);
+}
+
+/**
+ * MS Word double-click column divider behavior:
+ * Auto-fits logical column `colIndex` strictly to its widest cell content.
+ */
+export function autoFitTableColumnToContent(table: HTMLTableElement, colIndex: number): boolean {
+  const grid = buildTableGrid(table);
+  if (colIndex < 0 || colIndex >= grid.colCount) return false;
+
+  // Snapshot non-target column widths before fixing tableLayout so sibling columns do not collapse
+  for (let c = 0; c < grid.colCount; c++) {
+    if (c === colIndex) continue;
+    const siblingCells = getCellsInLogicalColumn(table, c);
+    const rep = siblingCells.find((cl) => (cl.colSpan || 1) === 1);
+    if (rep && !rep.style.width && rep.offsetWidth > 0) {
+      const w = rep.offsetWidth;
+      siblingCells.forEach((cl) => {
+        if ((cl.colSpan || 1) === 1) {
+          cl.style.width = `${w}px`;
+          cl.style.minWidth = '';
+        }
+      });
+    }
+  }
+
+  const colCells = getCellsInLogicalColumn(table, colIndex);
+  const singleSpanCells = colCells.filter((c) => (c.colSpan || 1) === 1);
+  const targetCells = singleSpanCells.length > 0 ? singleSpanCells : colCells;
+  if (targetCells.length === 0) return false;
+
+  let maxContentPx = 48;
+  for (const cell of targetCells) {
+    const w = measureIntrinsicCellContentWidth(cell);
+    if (w > maxContentPx) maxContentPx = w;
+  }
+
+  const containerWidth =
+    table.parentElement?.clientWidth ||
+    table.offsetWidth ||
+    624;
+  const maxAllowedColPx = Math.max(72, containerWidth - Math.max(0, grid.colCount - 1) * 40);
+  const fittedPx = Math.max(48, Math.min(maxAllowedColPx, maxContentPx));
+
+  table.style.tableLayout = 'fixed';
+  colCells.forEach((cell) => {
+    if ((cell.colSpan || 1) === 1) {
+      cell.style.width = `${fittedPx}px`;
+      cell.style.minWidth = '';
+    }
+  });
+  return true;
+}
+
+/**
+ * Moves a table row up or down within its section (MS Word Alt+Shift+ArrowUp / ArrowDown),
+ * guarding against crossing active vertical `rowSpan` regions and preserving caret focus.
+ */
+export function moveTableRow(
+  table: HTMLTableElement,
+  refCell: HTMLTableCellElement,
+  direction: 'up' | 'down'
+): boolean {
+  const row = refCell.closest('tr') as HTMLTableRowElement | null;
+  if (!row) return false;
+
+  const grid = buildTableGrid(table);
+  const rowIndex = grid.rows.indexOf(row);
+  if (rowIndex === -1) return false;
+
+  const targetIndex = direction === 'up' ? rowIndex - 1 : rowIndex + 1;
+  if (targetIndex < 0 || targetIndex >= grid.rows.length) return false;
+
+  const targetRow = grid.rows[targetIndex];
+  if (!row.parentElement || row.parentElement !== targetRow.parentElement) {
+    return false;
+  }
+
+  const rowHasRowSpan = grid.matrix[rowIndex]?.some((s) => s && s.rowSpan > 1);
+  const targetHasRowSpan = grid.matrix[targetIndex]?.some((s) => s && s.rowSpan > 1);
+  if (rowHasRowSpan || targetHasRowSpan) {
+    return false;
+  }
+
+  const parent = row.parentElement;
+  if (direction === 'up') {
+    parent.insertBefore(row, targetRow);
+  } else {
+    parent.insertBefore(targetRow, row);
+  }
+
+  clearSelectedCellHighlights(table);
+  focusTableCellLikeWord(refCell, false);
+  return true;
+}
+
+/**
+ * Returns the adjacent cell directly above or below `refCell` in the same logical column,
+ * skipping repeated header rows and handling colSpan/rowSpan properly.
+ */
+export function getAdjacentRowCellInColumn(
+  table: HTMLTableElement,
+  refCell: HTMLTableCellElement,
+  direction: 'up' | 'down'
+): HTMLTableCellElement | null {
+  const pos = getCellGridPosition(table, refCell);
+  if (!pos) return null;
+  const grid = buildTableGrid(table);
+
+  let r = direction === 'down' ? pos.rowIndex + pos.rowSpan : pos.rowIndex - 1;
+  while (r >= 0 && r < grid.rows.length) {
+    const rowEl = grid.rows[r];
+    if (rowEl.getAttribute('data-repeated-header-row') === 'true') {
+      r += direction === 'down' ? 1 : -1;
+      continue;
+    }
+    const rowSlots = grid.matrix[r];
+    if (rowSlots && rowSlots.length > 0) {
+      const exact = rowSlots[Math.min(pos.colIndex, rowSlots.length - 1)];
+      if (exact && exact.cell !== refCell) return exact.cell;
+      const fallback = rowSlots.find((s) => s && s.cell !== refCell);
+      if (fallback) return fallback.cell;
+    }
+    r += direction === 'down' ? 1 : -1;
+  }
+  return null;
+}
+
+/**
+ * Parses clipboard HTML `<table>` or Excel/Sheets tab-delimited text into a 2D matrix.
+ * Returns `null` for plain non-tabular clipboard content so normal paragraph paste runs undisturbed.
+ */
+export function parseClipboardTableMatrix(htmlData: string, plainTextData: string): string[][] | null {
+  if (htmlData && /<table[\s>]/i.test(htmlData) && typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(htmlData, 'text/html');
+    const pastedTable = doc.querySelector('table');
+    if (pastedTable) {
+      const matrix = Array.from(pastedTable.rows).map((row) =>
+        Array.from(row.cells).map((cell) => (cell.textContent || '').replace(/\u00a0/g, ' ').trim())
+      ).filter((r) => r.length > 0);
+      if (matrix.length > 0) return matrix;
+    }
+  }
+
+  if (plainTextData && plainTextData.includes('\t')) {
+    const trimmed = plainTextData.replace(/\r?\n$/, '');
+    const lines = trimmed.split(/\r?\n/);
+    const matrix = lines.map((line) => line.split('\t'));
+    if (matrix.length > 0 && matrix.some((r) => r.length > 1)) {
+      return matrix;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Pastes a 2D cell matrix starting at `startCell`, automatically adding rows/columns
+ * if the pasted data exceeds the current table dimensions (MS Word / Excel parity).
+ */
+export function pasteMatrixIntoTable(
+  table: HTMLTableElement,
+  startCell: HTMLTableCellElement,
+  matrix: string[][]
+): boolean {
+  if (matrix.length === 0) return false;
+  const maxPasteCols = Math.max(...matrix.map((r) => r.length), 0);
+  if (maxPasteCols === 0) return false;
+
+  const startPos = getCellGridPosition(table, startCell);
+  if (!startPos) return false;
+
+  let grid = buildTableGrid(table);
+  const neededRows = startPos.rowIndex + matrix.length;
+  while (grid.rows.length < neededRows) {
+    const lastRow = grid.rows[grid.rows.length - 1];
+    const anchor = lastRow?.cells[0];
+    if (!anchor) break;
+    insertTableRow(table, anchor, 'below');
+    grid = buildTableGrid(table);
+  }
+
+  const neededCols = startPos.colIndex + maxPasteCols;
+  while (grid.colCount < neededCols) {
+    const firstRow = grid.rows[0];
+    const anchor = firstRow?.cells[firstRow.cells.length - 1];
+    if (!anchor) break;
+    insertTableColumn(table, anchor, 'right');
+    grid = buildTableGrid(table);
+  }
+
+  clearSelectedCellHighlights(table);
+  const updatedCells = new Set<HTMLTableCellElement>();
+  let lastFocusedCell: HTMLTableCellElement = startCell;
+
+  for (let r = 0; r < matrix.length; r++) {
+    const targetRowIdx = startPos.rowIndex + r;
+    const rowData = matrix[r];
+    for (let c = 0; c < rowData.length; c++) {
+      const targetColIdx = startPos.colIndex + c;
+      const slot = grid.matrix[targetRowIdx]?.[targetColIdx];
+      if (!slot || updatedCells.has(slot.cell)) continue;
+      updatedCells.add(slot.cell);
+      const val = rowData[c] ?? '';
+      slot.cell.innerHTML = val.trim().length > 0 ? escapeMatrixCellHtml(val) : '<br>';
+      lastFocusedCell = slot.cell;
+    }
+  }
+
+  focusTableCellLikeWord(lastFocusedCell, false);
+  return true;
 }

@@ -21,16 +21,18 @@ export const SmartToggle: React.FC<SmartToggleProps> = ({
   className = '',
   id,
 }) => {
-  const trackSize = size === 'sm' ? 'w-8 h-[18px]' : 'w-10 h-5';
-  const thumbSize = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4';
-  const thumbTranslate =
-    size === 'sm'
-      ? checked
-        ? 'translate-x-[15px]'
-        : 'translate-x-[2px]'
-      : checked
-      ? 'translate-x-[21px]'
-      : 'translate-x-[2px]';
+  const isSm = size === 'sm';
+  const trackStyle: React.CSSProperties = {
+    width: isSm ? 'var(--ds-toggle-sm-w, 32px)' : 'var(--ds-toggle-md-w, 40px)',
+    height: isSm ? 'var(--ds-toggle-sm-h, 18px)' : 'var(--ds-toggle-md-h, 20px)',
+  };
+  const thumbStyle: React.CSSProperties = {
+    width: isSm ? 'var(--ds-toggle-sm-thumb, 14px)' : 'var(--ds-toggle-md-thumb, 16px)',
+    height: isSm ? 'var(--ds-toggle-sm-thumb, 14px)' : 'var(--ds-toggle-md-thumb, 16px)',
+    transform: isSm
+      ? `translateX(var(${checked ? '--ds-toggle-sm-x-on' : '--ds-toggle-sm-x-off'}, ${checked ? '15px' : '2px'}))`
+      : `translateX(var(${checked ? '--ds-toggle-md-x-on' : '--ds-toggle-md-x-off'}, ${checked ? '21px' : '2px'}))`,
+  };
 
   return (
     <button
@@ -48,12 +50,18 @@ export const SmartToggle: React.FC<SmartToggleProps> = ({
       {(label || description) && (
         <span className="flex flex-col min-w-0">
           {label && (
-            <span className="text-xs font-medium text-slate-700 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white truncate">
+            <span
+              style={{ fontSize: 'var(--ds-toggle-label-text, 12.5px)' }}
+              className="font-medium text-slate-700 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white truncate"
+            >
               {label}
             </span>
           )}
           {description && (
-            <span className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
+            <span
+              style={{ fontSize: 'var(--ds-toggle-desc-text, 10.5px)' }}
+              className="text-slate-400 dark:text-slate-500 truncate"
+            >
               {description}
             </span>
           )}
@@ -61,14 +69,16 @@ export const SmartToggle: React.FC<SmartToggleProps> = ({
       )}
       <span
         aria-hidden="true"
-        className={`relative inline-flex items-center shrink-0 rounded-full transition-colors duration-200 ${trackSize} ${
+        style={trackStyle}
+        className={`relative inline-flex items-center shrink-0 rounded-full transition-colors duration-200 ${
           checked
             ? 'bg-indigo-600 dark:bg-indigo-500 shadow-inner'
             : 'bg-slate-300 dark:bg-slate-600 group-hover:bg-slate-400 dark:group-hover:bg-slate-500'
         }`}
       >
         <span
-          className={`inline-block rounded-full bg-white shadow-sm transform transition-transform duration-200 ${thumbSize} ${thumbTranslate}`}
+          style={thumbStyle}
+          className="inline-block rounded-full bg-white shadow-sm transform transition-transform duration-200"
         />
       </span>
     </button>

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { EquationTab } from '../../components/ribbon/tabs/InsertTab/symbols/equation_subTab/EquationTab';
+import { EquationTool } from '../../components/ribbon/tabs/InsertTab/symbols/EquationTool';
 import { EquationBoxTool } from '../../components/ribbon/tabs/InsertTab/symbols/equation_subTab/tools/EquationBoxTool/EquationBoxTool';
 import {
   renderEquationPreviewMarkup,
@@ -12,8 +13,15 @@ import {
   wrapSelectionAsAbcText,
   setActiveEquationJustification,
   toggleActiveEquationDisplayMode,
+  configureMathFieldElement,
+  getMathKeyboardMode,
+  setMathKeyboardMode,
+  toggleMathKeyboardMode,
+  syncMathFieldKeyboardSink,
 } from '../../components/ribbon/tabs/InsertTab/symbols/equation_subTab/common/mathUtils';
+import { isEditableElementActive } from '../../contexts/GestureContext';
 import {
+  BUILTIN_EQUATION_PRESETS,
   saveCustomEquation,
   getSavedEquations,
   deleteSavedEquation,
@@ -251,4 +259,179 @@ describe('MS Word Equation Parity & Structure Previews', () => {
     expect(back).toContain('\\iint');
     expect(back).toContain('\\placeholder{}');
   });
+
+  it('renders full equation names and math previews without truncation in EquationTool and EquationBoxTool on desktop and mobile', () => {
+    const longTitle = 'Generalized Navier-Stokes Momentum Conservation Equation';
+    saveCustomEquation(
+      longTitle,
+      '\\rho \\left(\\frac{\\partial \\mathbf{u}}{\\partial t} + \\mathbf{u} \\cdot \\nabla \\mathbf{u}\\right) = -\\nabla p + \\mu \\nabla^2 \\mathbf{u} + \\mathbf{f}'
+    );
+
+    const originalWidth = window.innerWidth;
+    try {
+      for (const viewportWidth of [1280, 768, 375]) {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: viewportWidth });
+        window.dispatchEvent(new Event('resize'));
+
+        const { unmount } = render(<EquationTool />);
+        fireEvent.click(screen.getByTitle('Insert Equation or Built-in Formula (Alt+=)'));
+
+        expect(screen.getByText(longTitle)).toBeTruthy();
+        for (const preset of BUILTIN_EQUATION_PRESETS) {
+          const titleEl = screen.getByText(preset.title);
+          expect(titleEl).toBeTruthy();
+          expect(titleEl.className).not.toContain('truncate');
+        }
+
+        const previews = document.body.querySelectorAll('.prodoc-struct-preview');
+        expect(previews.length).toBeGreaterThanOrEqual(BUILTIN_EQUATION_PRESETS.length + 1);
+        expect(document.body.querySelectorAll('.ML__error').length).toBe(0);
+
+        unmount();
+        document.body.innerHTML = '';
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: originalWidth });
+      window.dispatchEvent(new Event('resize'));
+    }
+  });
+
+  it('renders StructureDropdown labels and EquationTab triggers without truncation and spans wide formulas', () => {
+    render(<EquationTab />);
+
+    for (const fullLabel of [
+      'Large Operator',
+      'Limit and Log',
+      'Letter-Like Symbols',
+      'Negated Relations',
+      'abc Text',
+      'Convert',
+    ]) {
+      const labelNode = screen.getByText(fullLabel);
+      expect(labelNode).toBeTruthy();
+      expect(labelNode.className).not.toContain('truncate');
+    }
+
+    fireEvent.click(screen.getByTitle('Integral'));
+    const cards = Array.from(document.body.querySelectorAll('button[aria-label]')).filter((btn) =>
+      btn.querySelector('.prodoc-struct-preview')
+    );
+    expect(cards.length).toBeGreaterThan(0);
+
+    for (const card of cards) {
+      const labelSpan = card.querySelector('span.break-words');
+      if (labelSpan) {
+        expect(labelSpan.className).not.toContain('truncate');
+      }
+    }
+
+    // Wide stacked triple integral should span 2 columns in the gallery grid
+    const hasWideSpan = cards.some((card) => card.className.includes('col-span-2'));
+    expect(hasWideSpan).toBe(true);
+  });
+
+  it('normalizes Double Brackets and surface/volume contour integrals cleanly in renderEquationPreviewMarkup', () => {
+    const doubleBracketsHtml = renderEquationPreviewMarkup('\\left\\llbracket\\placeholder{}\\right\\rrbracket');
+    const container = document.createElement('div');
+    container.innerHTML = doubleBracketsHtml;
+    expect(container.querySelectorAll('.ML__error').length).toBe(0);
+    expect(container.textContent).not.toContain('\\');
+    expect(container.querySelectorAll('.prodoc-struct-slot').length).toBe(1);
+
+    const surfaceHtml = renderEquationPreviewMarkup('\\oiint\\placeholder{}');
+    container.innerHTML = surfaceHtml;
+    expect(container.querySelectorAll('.ML__error').length).toBe(0);
+    expect(container.querySelectorAll('svg.prodoc-contour-op').length).toBe(1);
+
+    const volumeHtml = renderEquationPreviewMarkup('\\oiiint\\placeholder{}');
+    container.innerHTML = volumeHtml;
+    expect(container.querySelectorAll('.ML__error').length).toBe(0);
+    expect(container.querySelectorAll('svg.prodoc-contour-op-wide').length).toBe(1);
+  });
+
+  it('keeps Insert New Equation and Scratchpad pinned below scrollable EquationGalleryMenu body on mobile', () => {
+    const originalWidth = window.innerWidth;
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 375 });
+      window.dispatchEvent(new Event('resize'));
+
+      render(<EquationTool />);
+      fireEvent.click(screen.getByTitle('Insert Equation or Built-in Formula (Alt+=)'));
+
+      const insertBtn = screen.getByText('Insert New Equation (Alt+=)').closest('button')!;
+      const scratchBtn = screen.getByText('Equation Scratchpad...').closest('button')!;
+      const footer = insertBtn.parentElement!;
+      const shell = footer.parentElement!;
+      const scrollBody = shell.firstElementChild!;
+
+      expect(footer.className).toContain('shrink-0');
+      expect(scrollBody.className).toContain('overflow-y-auto');
+      expect(scrollBody.className).toContain('flex-1');
+      expect(shell.className).toContain('max-h-[calc(85dvh-8.25rem)]');
+      expect(footer.contains(scratchBtn)).toBe(true);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: originalWidth });
+      window.dispatchEvent(new Event('resize'));
+    }
+  });
+
+  it('inserts equation boxes via DOM fragments rather than execCommand(insertHTML) so custom elements upgrade', () => {
+    const editor = document.createElement('div');
+    editor.className = 'prodoc-editor';
+    editor.innerHTML = '<p>Formula:</p>';
+    document.body.appendChild(editor);
+
+    const execSpy = document.execCommand as ReturnType<typeof vi.fn>;
+    execSpy.mockClear();
+
+    const mf = insertEquationBox('E = mc^2', 'inline');
+    expect(mf).toBeTruthy();
+    expect(execSpy).not.toHaveBeenCalledWith('insertHTML', expect.anything(), expect.anything());
+    expect(editor.querySelectorAll('.equation-wrapper math-field').length).toBe(1);
+  });
+
+  it('supports dual Math Keyboard vs Phone/OS Keyboard mode and patches shadow .ML__keyboard-sink inputmode', () => {
+    const editor = document.createElement('div');
+    editor.className = 'prodoc-editor';
+    const wrapper = document.createElement('span');
+    wrapper.className = 'equation-wrapper';
+    wrapper.setAttribute('data-display', 'inline');
+    const mf = document.createElement('math-field') as any;
+    const shadow = mf.attachShadow({ mode: 'open' });
+    const sink = document.createElement('span');
+    sink.className = 'ML__keyboard-sink';
+    sink.setAttribute('inputmode', 'none');
+    sink.tabIndex = 0;
+    shadow.appendChild(sink);
+    wrapper.appendChild(mf);
+    editor.appendChild(wrapper);
+    document.body.appendChild(editor);
+
+    setMathKeyboardMode('math');
+    configureMathFieldElement(mf);
+
+    const kbdToggle = wrapper.querySelector('.equation-kbd-toggle') as HTMLElement | null;
+    expect(kbdToggle).toBeTruthy();
+    expect(getMathKeyboardMode()).toBe('math');
+    expect(mf.getAttribute('math-virtual-keyboard-policy')).toBe('auto');
+    expect(sink.getAttribute('inputmode')).toBe('none');
+
+    // Switching to OS keyboard mode overrides MathLive shadow inputmode="none" -> "text"
+    const nextMode = toggleMathKeyboardMode(mf);
+    expect(nextMode).toBe('os');
+    expect(mf.getAttribute('math-virtual-keyboard-policy')).toBe('manual');
+    expect(sink.getAttribute('inputmode')).toBe('text');
+    expect(kbdToggle?.textContent).toBe('ABC');
+
+    // Verify GestureContext treats focused <math-field> (and its shadow sink) as an editable target
+    mf.tabIndex = 0;
+    mf.focus();
+    expect(isEditableElementActive()).toBe(true);
+
+    // Explicitly test syncMathFieldKeyboardSink back to 'math'
+    syncMathFieldKeyboardSink(mf, 'math');
+    expect(sink.getAttribute('inputmode')).toBe('none');
+    expect(mf.getAttribute('math-virtual-keyboard-policy')).toBe('auto');
+  });
 });
+

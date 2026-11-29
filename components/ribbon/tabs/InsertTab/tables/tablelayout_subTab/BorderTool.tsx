@@ -55,9 +55,10 @@ export const BorderTool: React.FC = () => {
       }
       if (node) {
           const table = node as HTMLTableElement;
-          const editorEl = node.closest('.prodoc-editor');
+          const editorEl = node.closest('.prodoc-editor') as HTMLElement | null;
           fn(table);
           if (editorEl) {
+              editorEl.dataset.commitImmediate = 'true';
               editorEl.dispatchEvent(new Event('input', { bubbles: true }));
           }
       }
@@ -94,7 +95,8 @@ export const BorderTool: React.FC = () => {
         icon={IconBorderOuter} 
         label="Borders" 
         onClick={toggleMenu} 
-        hasArrow 
+        hasArrow
+        expanded={activeMenu === 'border_menu'}
       />
       
       <MenuPortal 

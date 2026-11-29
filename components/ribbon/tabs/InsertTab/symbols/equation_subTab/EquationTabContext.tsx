@@ -48,13 +48,16 @@ export const EquationTabProvider: React.FC<{ children: React.ReactNode }> = ({ c
   }, []);
 
   useEffect(() => {
+    if (!activeMenu) return;
     const handleResize = () => {
-      setActiveMenu(null);
-      setTriggerElement(null);
+      if (triggerElement && !document.body.contains(triggerElement)) {
+        setActiveMenu(null);
+        setTriggerElement(null);
+      }
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  }, [activeMenu, triggerElement]);
 
   return (
     <EquationTabContext.Provider value={{ 

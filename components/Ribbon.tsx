@@ -8,6 +8,8 @@ import { TableLayoutTab } from './ribbon/tabs/InsertTab/tables/tablelayout_subTa
 import { EquationTab } from './ribbon/tabs/InsertTab/symbols/equation_subTab/EquationTab';
 import { HeaderFooterTab } from './ribbon/tabs/HeaderFooterTab/HeaderFooterTab';
 import { isAnyModalOpen, isEventInsideModal } from '../utils/modalScroll';
+import { getDeviceType } from '../hooks/useResponsive';
+import { resolveDeviceSizing } from '../config/deviceSizing';
 
 // Helper for resilient safe lazy loading with retry
 const safeLazy = (importFactory: () => Promise<Record<string, React.ComponentType<any>>>, name: string) => 
@@ -71,10 +73,8 @@ export const Ribbon: React.FC<RibbonProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const getResponsiveMinFloor = () => {
-    if (typeof window === 'undefined') return 112;
-    if (window.innerWidth < 768) return 86;
-    if (window.innerWidth < 1024) return 98;
-    return 112;
+    const width = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    return resolveDeviceSizing(getDeviceType(width)).ribbon.minHeightPx;
   };
 
   useEffect(() => {
@@ -179,8 +179,14 @@ export const Ribbon: React.FC<RibbonProps> = ({
          >
             <div 
                 ref={contentRef}
-                style={{ minHeight: `${getResponsiveMinFloor() - 4}px` }}
-                className={`flex min-h-[108px] min-w-max items-stretch gap-1 px-2 sm:px-3 lg:px-4 py-1 sm:py-1.5 animate-in ${isBottom ? 'slide-in-from-bottom-2' : 'slide-in-from-top-2'} duration-300 fill-mode-forwards`}
+                style={{
+                  minHeight: 'calc(var(--ds-ribbon-min-height, 112px) - 4px)',
+                  paddingLeft: 'var(--ds-ribbon-panel-px, 16px)',
+                  paddingRight: 'var(--ds-ribbon-panel-px, 16px)',
+                  paddingTop: 'var(--ds-ribbon-panel-py, 6px)',
+                  paddingBottom: 'var(--ds-ribbon-panel-py, 6px)',
+                }}
+                className={`flex min-h-[108px] min-w-max items-stretch gap-1 animate-in ${isBottom ? 'slide-in-from-bottom-2' : 'slide-in-from-top-2'} duration-300 fill-mode-forwards`}
             >
                 {activeTab && tabContent}
             </div>

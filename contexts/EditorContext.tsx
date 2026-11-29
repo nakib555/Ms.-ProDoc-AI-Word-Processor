@@ -28,6 +28,7 @@ import { IdentityExtension } from '../components/editor/extensions/IdentityExten
 import { CommentExtension } from '../components/editor/extensions/CommentExtension';
 import { FootnoteReferenceExtension } from '../components/editor/extensions/FootnoteReferenceExtension';
 import { EndnoteReferenceExtension } from '../components/editor/extensions/EndnoteReferenceExtension';
+import { createWordTableHTML, focusInsertedTableFirstCell } from '../utils/tableUtils';
 import {
   DocumentHistoryEngine,
   DocumentSnapshot,
@@ -225,7 +226,7 @@ const MathExtension = Node.create({
       ['math-field', {
         placeholder: 'Type equation here.',
         'smart-fence': 'on',
-        'math-virtual-keyboard-policy': 'manual',
+        'math-virtual-keyboard-policy': 'auto',
         'placeholder-symbol': '⬚',
         value: latex || '',
       }, latex || ''],
@@ -250,7 +251,7 @@ const MathExtension = Node.create({
       const mathField = document.createElement('math-field');
       mathField.setAttribute('placeholder', 'Type equation here.');
       mathField.setAttribute('smart-fence', 'on');
-      mathField.setAttribute('math-virtual-keyboard-policy', 'manual');
+      mathField.setAttribute('math-virtual-keyboard-policy', 'auto');
       mathField.setAttribute('placeholder-symbol', '⬚');
       const initialLatex = node.attrs.latex || '';
       (mathField as any).value = initialLatex;
@@ -1315,22 +1316,15 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         break;
       case 'insertTable':
         if (value) {
-          const { rows, cols } = JSON.parse(value);
-          let tableHTML = '<table border="1" style="width: 100%; border-collapse: collapse;"><tbody>';
-          for (let i = 0; i < rows; i++) {
-            tableHTML += '<tr>';
-            for (let j = 0; j < cols; j++) {
-              tableHTML += '<td style="padding: 8px;"><br></td>';
-            }
-            tableHTML += '</tr>';
-          }
-          tableHTML += '</tbody></table><p><br></p>';
+          const { rows, cols, themeKey } = JSON.parse(value);
+          const tableHTML = createWordTableHTML(rows || 2, cols || 5, { themeKey: themeKey || 'grid' });
           document.execCommand('insertHTML', false, tableHTML);
           nativeCommandExecuted = true;
 
           setTimeout(() => {
+            focusInsertedTableFirstCell(editorRef.current);
             window.dispatchEvent(new CustomEvent('prodoc:switchTab', { detail: RibbonTab.TABLE_DESIGN }));
-          }, 100);
+          }, 80);
         }
         break;
       case 'insertHTML':

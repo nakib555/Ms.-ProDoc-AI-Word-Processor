@@ -3,10 +3,32 @@ import { latexToLinearUnicode, linearUnicodeToLatex, recordRecentSymbol } from '
 import { RibbonTab } from '../../../../../../../types';
 
 export type EquationJustification = 'left' | 'center' | 'right';
+export type MathKeyboardMode = 'math' | 'os';
+
+const MATH_KBD_MODE_KEY = 'prodoc:math-keyboard-mode';
+let cachedMathKeyboardMode: MathKeyboardMode | null = null;
+
+export const getMathKeyboardMode = (): MathKeyboardMode => {
+  if (cachedMathKeyboardMode) return cachedMathKeyboardMode;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = window.localStorage.getItem(MATH_KBD_MODE_KEY);
+      if (saved === 'os' || saved === 'math') {
+        cachedMathKeyboardMode = saved;
+        return saved;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  cachedMathKeyboardMode = 'math';
+  return 'math';
+};
 
 export type MathFieldEl = HTMLElement & {
   value?: string;
   selection?: unknown;
+  mathVirtualKeyboardPolicy?: 'auto' | 'manual' | 'sandboxed';
   getValue?: (...args: any[]) => string;
   executeCommand?: (cmd: any) => boolean;
 };
@@ -77,16 +99,41 @@ const notifyEditorChange = (editorEl: HTMLElement | null) => {
 export const escapeLatexHtml = (latex: string): string =>
   latex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+const SURFACE_CONTOUR_SVG =
+  '<svg class="prodoc-contour-op" viewBox="0 0 38 44" aria-hidden="true">' +
+  '<path d="M13 3.5c-2.3 0-3.4 2.2-3.9 7.8L6.9 33.8c-.5 5.4-1.7 7.2-4.1 7.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>' +
+  '<path d="M29.5 3.5c-2.3 0-3.4 2.2-3.9 7.8l-2.2 22.5c-.5 5.4-1.7 7.2-4.1 7.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>' +
+  '<ellipse cx="18.2" cy="22.3" rx="13.4" ry="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+  '</svg>';
+
+const VOLUME_CONTOUR_SVG =
+  '<svg class="prodoc-contour-op prodoc-contour-op-wide" viewBox="0 0 50 44" aria-hidden="true">' +
+  '<path d="M11.5 3.5c-2.2 0-3.3 2.2-3.8 7.8L5.5 33.8c-.5 5.4-1.6 7.2-3.8 7.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+  '<path d="M25.5 3.5c-2.2 0-3.3 2.2-3.8 7.8l-2.2 22.5c-.5 5.4-1.6 7.2-3.8 7.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+  '<path d="M39.5 3.5c-2.2 0-3.3 2.2-3.8 7.8l-2.2 22.5c-.5 5.4-1.6 7.2-3.8 7.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+  '<ellipse cx="24.5" cy="22.3" rx="18.5" ry="6.4" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+  '</svg>';
+
 /**
  * Renders a LaTeX structure string into crisp static MathLive HTML markup where
- * every \placeholder{} renders as an MS Word-style dashed box (.prodoc-struct-slot).
+ * every \placeholder{} renders as an MS Word-style dashed box (.prodoc-struct-slot)
+ * with exact MathLive metrics so accents, fractions, limits, and roots align cleanly.
  */
 export const renderEquationPreviewMarkup = (latex: string): string => {
   try {
     const prepared = latex
-      .replace(/\\placeholder\{\}/g, '\\class{prodoc-struct-slot}{\\phantom{x}}')
-      .replace(/\\placeholder(?![a-zA-Z])/g, '\\class{prodoc-struct-slot}{\\phantom{x}}');
-    return convertLatexToMarkup(prepared, { defaultMode: 'math' });
+      .replace(/\\placeholder\{\}/g, '\\class{prodoc-struct-slot}{\\rule{0.72em}{0.68em}}')
+      .replace(/\\placeholder(?![a-zA-Z])/g, '\\class{prodoc-struct-slot}{\\rule{0.72em}{0.68em}}')
+      .replace(/\\left\\llbracket/g, '\\left\\lbrack\\mkern-2.5mu\\left\\lbrack')
+      .replace(/\\right\\rrbracket/g, '\\right\\rbrack\\mkern-2.5mu\\right\\rbrack')
+      .replace(/\\llbracket/g, '\\lbrack\\mkern-2.5mu\\lbrack')
+      .replace(/\\rrbracket/g, '\\rbrack\\mkern-2.5mu\\rbrack');
+
+    let markup = convertLatexToMarkup(prepared, { defaultMode: 'math' });
+    markup = markup
+      .replace(/<span class="ML__op-symbol([^"]*)">∯<\/span>/g, `<span class="ML__op-symbol$1 prodoc-contour-wrap">${SURFACE_CONTOUR_SVG}</span>`)
+      .replace(/<span class="ML__op-symbol([^"]*)">∰<\/span>/g, `<span class="ML__op-symbol$1 prodoc-contour-wrap">${VOLUME_CONTOUR_SVG}</span>`);
+    return markup;
   } catch {
     return escapeLatexHtml(latex);
   }
@@ -203,12 +250,159 @@ const SYMBOL_TO_LATEX: Record<string, string> = {
   'ℵ': '\\aleph ',
 };
 
+export const syncMathFieldKeyboardSink = (
+  mf: MathFieldEl | null,
+  mode: MathKeyboardMode = getMathKeyboardMode()
+) => {
+  if (!mf) return;
+  const setAttrIfChanged = (el: Element, name: string, value: string) => {
+    if (el.getAttribute(name) !== value) {
+      el.setAttribute(name, value);
+    }
+  };
+
+  const policy = mode === 'math' ? 'auto' : 'manual';
+  setAttrIfChanged(mf, 'math-virtual-keyboard-policy', policy);
+  try {
+    if ('mathVirtualKeyboardPolicy' in mf && mf.mathVirtualKeyboardPolicy !== policy) {
+      mf.mathVirtualKeyboardPolicy = policy;
+    }
+  } catch {
+    // ignore readonly setter in mock environments
+  }
+
+  const wrapper = mf.closest('.equation-wrapper') as HTMLElement | null;
+  if (wrapper) {
+    setAttrIfChanged(wrapper, 'data-kbd-mode', mode);
+    const kbdBtn = wrapper.querySelector('.equation-kbd-toggle') as HTMLElement | null;
+    if (kbdBtn) {
+      setAttrIfChanged(kbdBtn, 'data-kbd-mode', mode);
+      const nextText = mode === 'os' ? 'ABC' : '∑⌨';
+      if (kbdBtn.textContent !== nextText) {
+        kbdBtn.textContent = nextText;
+      }
+      setAttrIfChanged(
+        kbdBtn,
+        'title',
+        mode === 'os'
+          ? 'Using Phone/OS Keyboard (Tap to switch to Math Keyboard)'
+          : 'Using Math Keyboard (Tap to switch to Phone/OS Keyboard)'
+      );
+      setAttrIfChanged(
+        kbdBtn,
+        'aria-label',
+        mode === 'os' ? 'Switch to Math Keyboard' : 'Switch to Phone OS Keyboard'
+      );
+    }
+  }
+
+  const sink = mf.shadowRoot?.querySelector('.ML__keyboard-sink') as HTMLElement | null;
+  if (sink) {
+    // MathLive hardcodes inputmode="none" in constructor; overriding to "text" unlocks mobile OS soft keyboards
+    setAttrIfChanged(sink, 'inputmode', mode === 'os' ? 'text' : 'none');
+    setAttrIfChanged(sink, 'enterkeyhint', 'done');
+    setAttrIfChanged(sink, 'autocapitalize', 'off');
+    setAttrIfChanged(sink, 'autocorrect', 'off');
+    setAttrIfChanged(sink, 'spellcheck', 'false');
+  }
+};
+
+export const focusMathFieldWithKeyboard = (
+  mf: MathFieldEl | null,
+  mode: MathKeyboardMode = getMathKeyboardMode()
+) => {
+  if (!mf) return;
+  syncMathFieldKeyboardSink(mf, mode);
+  mf.focus?.({ preventScroll: true } as any);
+
+  const sink = mf.shadowRoot?.querySelector('.ML__keyboard-sink') as HTMLElement | null;
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const isTouchEnv = Boolean(
+    win &&
+      (win.matchMedia?.('(pointer: coarse)')?.matches ||
+        (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0))
+  );
+
+  if (mode === 'os') {
+    try {
+      win?.mathVirtualKeyboard?.hide?.({ animate: false });
+    } catch {
+      // ignore
+    }
+    if (sink && typeof sink.focus === 'function') {
+      sink.setAttribute('inputmode', 'text');
+      sink.focus({ preventScroll: true });
+    }
+  } else if (isTouchEnv) {
+    try {
+      if (win?.mathVirtualKeyboard) {
+        if (win.mathVirtualKeyboard.container === undefined && typeof document !== 'undefined') {
+          win.mathVirtualKeyboard.container = document.body;
+        }
+        win.mathVirtualKeyboard.show?.({ animate: true });
+      }
+    } catch {
+      // ignore
+    }
+  }
+};
+
+export const setMathKeyboardMode = (
+  mode: MathKeyboardMode,
+  targetMf?: MathFieldEl | null
+): MathKeyboardMode => {
+  cachedMathKeyboardMode = mode;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(MATH_KBD_MODE_KEY, mode);
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('math-field').forEach((node) => {
+      syncMathFieldKeyboardSink(node as MathFieldEl, mode);
+    });
+  }
+
+  const mf = targetMf ?? getActiveMathField();
+  if (mf) {
+    focusMathFieldWithKeyboard(mf, mode);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('prodoc:math-keyboard-mode', { detail: { mode } }));
+  }
+  return mode;
+};
+
+export const toggleMathKeyboardMode = (targetMf?: MathFieldEl | null): MathKeyboardMode => {
+  const next: MathKeyboardMode = getMathKeyboardMode() === 'math' ? 'os' : 'math';
+  return setMathKeyboardMode(next, targetMf);
+};
+
 export const configureMathFieldElement = (mf: MathFieldEl | null) => {
   if (!mf) return;
   mf.setAttribute('placeholder', 'Type equation here.');
   mf.setAttribute('smart-fence', 'on');
-  mf.setAttribute('math-virtual-keyboard-policy', 'manual');
   mf.setAttribute('placeholder-symbol', '⬚');
+
+  const wrapper = mf.closest('.equation-wrapper') as HTMLElement | null;
+  if (wrapper && !wrapper.querySelector('.equation-kbd-toggle')) {
+    const kbdBtn = document.createElement('button');
+    kbdBtn.type = 'button';
+    kbdBtn.className = 'equation-kbd-toggle';
+    kbdBtn.setAttribute('contenteditable', 'false');
+    const dropdown = wrapper.querySelector('.equation-dropdown');
+    if (dropdown) {
+      wrapper.insertBefore(kbdBtn, dropdown);
+    } else {
+      wrapper.appendChild(kbdBtn);
+    }
+  }
+
+  syncMathFieldKeyboardSink(mf);
 };
 
 /**
@@ -264,9 +458,44 @@ export const insertEquationBox = (
   const eqId = `eq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const safeLatex = escapeLatexHtml(initialLatex);
   const justAttr = displayMode === 'block' ? ` data-justification="${justification}"` : '';
-  const html = `&#8203;<span class="equation-wrapper" data-equation-id="${eqId}" data-display="${displayMode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="manual" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>&#8203;`;
+  const policy = getMathKeyboardMode() === 'math' ? 'auto' : 'manual';
+  const html = `&#8203;<span class="equation-wrapper" data-equation-id="${eqId}" data-display="${displayMode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="${policy}" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>&#8203;`;
 
-  document.execCommand('insertHTML', false, html);
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  const frag = document.createDocumentFragment();
+  while (tmp.firstChild) {
+    frag.appendChild(tmp.firstChild);
+  }
+  const trailingZws = frag.lastChild;
+
+  const activeSelection = window.getSelection();
+  let insertedViaRange = false;
+  if (activeSelection && activeSelection.rangeCount > 0) {
+    const range = activeSelection.getRangeAt(0);
+    if (editorEl.contains(range.commonAncestorContainer)) {
+      range.deleteContents();
+      range.insertNode(frag);
+      if (trailingZws) {
+        const afterRange = document.createRange();
+        afterRange.setStartAfter(trailingZws);
+        afterRange.collapse(true);
+        activeSelection.removeAllRanges();
+        activeSelection.addRange(afterRange);
+      }
+      insertedViaRange = true;
+    }
+  }
+
+  if (!insertedViaRange || !editorEl.querySelector(`[data-equation-id="${eqId}"]`)) {
+    const targetBlock =
+      (editorEl.lastElementChild && ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI'].includes(editorEl.lastElementChild.tagName)
+        ? editorEl.lastElementChild
+        : null) || editorEl;
+    targetBlock.appendChild(frag);
+  }
+
+  editorEl.dataset.pendingEquationId = eqId;
 
   const insertedWrapper = editorEl.querySelector(`[data-equation-id="${eqId}"]`) as HTMLElement | null;
   const mf = insertedWrapper?.querySelector('math-field') as MathFieldEl | null;
@@ -277,16 +506,43 @@ export const insertEquationBox = (
       mf.setAttribute('value', initialLatex);
     }
     setLastActiveMathField(mf);
-    setTimeout(() => {
-      mf.focus();
-    }, 30);
+    focusMathFieldWithKeyboard(mf);
   }
 
   notifyEditorChange(editorEl);
 
-  setTimeout(() => {
+  const ensureFocusAndTab = () => {
+    const liveEditor = document.body.contains(editorEl) ? editorEl : getActiveEditorElement();
+    const liveMf = (
+      (liveEditor?.querySelector(`[data-equation-id="${eqId}"] math-field`) as MathFieldEl | null) ||
+      (document.querySelector(`[data-equation-id="${eqId}"] math-field`) as MathFieldEl | null) ||
+      (mf && document.body.contains(mf) ? mf : null)
+    );
+    if (liveMf) {
+      configureMathFieldElement(liveMf);
+      if (initialLatex && !liveMf.value) {
+        liveMf.value = initialLatex;
+        liveMf.setAttribute('value', initialLatex);
+      }
+      setLastActiveMathField(liveMf);
+      focusMathFieldWithKeyboard(liveMf);
+    }
     window.dispatchEvent(new CustomEvent('prodoc:switchTab', { detail: RibbonTab.EQUATION }));
-  }, 80);
+  };
+
+  requestAnimationFrame(ensureFocusAndTab);
+  setTimeout(ensureFocusAndTab, 80);
+  setTimeout(() => {
+    ensureFocusAndTab();
+    if (editorEl.dataset.pendingEquationId === eqId) {
+      delete editorEl.dataset.pendingEquationId;
+    }
+  }, 220);
+  if (typeof customElements !== 'undefined' && typeof customElements.whenDefined === 'function') {
+    customElements.whenDefined('math-field').then(() => {
+      requestAnimationFrame(ensureFocusAndTab);
+    }).catch(() => {});
+  }
 
   return mf;
 };
@@ -437,7 +693,7 @@ export const convertSelectionToEquation = (): boolean => {
     const eqId = `eq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const safeLatex = escapeLatexHtml(rawLatex);
     const tmp = document.createElement('span');
-    tmp.innerHTML = `<span class="equation-wrapper" data-equation-id="${eqId}" data-display="${displayMode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="manual" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>`;
+    tmp.innerHTML = `<span class="equation-wrapper" data-equation-id="${eqId}" data-display="${displayMode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="auto" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>`;
     const newWrapper = tmp.firstElementChild as HTMLElement;
     linearSpan.replaceWith(newWrapper);
     const mf = newWrapper.querySelector('math-field') as MathFieldEl | null;
@@ -479,7 +735,7 @@ export const convertAllEquations = (target: 'professional' | 'unicode' | 'latex'
       const eqId = `eq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const safeLatex = escapeLatexHtml(rawLatex);
       const tmp = document.createElement('span');
-      tmp.innerHTML = `<span class="equation-wrapper" data-equation-id="${eqId}" data-display="${displayMode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="manual" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>`;
+      tmp.innerHTML = `<span class="equation-wrapper" data-equation-id="${eqId}" data-display="${displayMode}"${justAttr} contenteditable="false"><span class="equation-handle" title="Select equation">⋮⋮</span><math-field placeholder="Type equation here." smart-fence="on" math-virtual-keyboard-policy="auto" placeholder-symbol="⬚" value="${safeLatex}">${safeLatex}</math-field><span class="equation-dropdown" title="Equation Options">▼</span></span>`;
       const wrapper = tmp.firstElementChild as HTMLElement;
       span.replaceWith(wrapper);
       const mf = wrapper.querySelector('math-field') as MathFieldEl | null;

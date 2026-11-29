@@ -15,20 +15,37 @@ import { TableResizerOverlay } from './TableResizerOverlay';
 import { TableContextMenu } from './TableContextMenu';
 import { TablePropertiesModal } from './TablePropertiesModal';
 import { SortModal } from './SortModal';
+import { SplitCellsModal } from '../ribbon/tabs/InsertTab/tables/modals/SplitCellsModal';
+import { TableFormulaDialog } from '../ribbon/tabs/InsertTab/tables/TableFormulaDialog';
 import { EditorEmptyState } from '../editor/EditorEmptyState';
+import { Plus, Merge, Split, SlidersHorizontal, Trash2, MoreHorizontal, PenLine, Eraser, X } from 'lucide-react';
 import {
   clearSelectedCellHighlights,
   deleteTableColumn,
   deleteTableRow,
+  distributeTableColumns,
+  distributeTableRows,
+  drawTableSplitByPoint,
   ensureEditorHasBlock,
+  eraseTableBorderByPoint,
   focusTableCellLikeWord,
+  getAdjacentRowCellInColumn,
+  getCellGridPosition,
   getSelectedTableCells,
   insertTableColumn,
   insertTableRow,
   mergeTableCells,
+  moveTableRow,
   normalizeBorderColorValue,
+  parseClipboardTableMatrix,
+  pasteMatrixIntoTable,
+  recalculateTableFormulas,
   selectTableCellsRect,
-  splitTableCell,
+  sortTableRows,
+  splitTableAtRow,
+  splitTableCellCustom,
+  TableSortCriterion,
+  toggleRepeatHeaderRow,
 } from '../../utils/tableUtils';
 import { latexToLinearUnicode, saveCustomEquation } from '../../utils/equationPresets';
 import {
@@ -211,11 +228,30 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   const [sortColIndex, setSortColIndex] = useState(0);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [sortExcludeHeader, setSortExcludeHeader] = useState(true);
-  const [sortType, setSortType] = useState<'auto' | 'text' | 'number'>('auto');
+  const [sortType, setSortType] = useState<'auto' | 'text' | 'number' | 'date'>('auto');
 
-  // Table Properties Modal States
+  // Table Properties Modal States + Dirty Field Tracking
   const [isTablePropertiesOpen, setIsTablePropertiesOpen] = useState(false);
   const [propertiesTable, setPropertiesTable] = useState<HTMLTableElement | null>(null);
+  const dirtyPropFieldsRef = useRef<Set<string>>(new Set());
+  const markPropFieldDirty = useCallback((field: string) => {
+    dirtyPropFieldsRef.current.add(field);
+  }, []);
+
+  // Context Menu Split Cells, Formula, Draw/Eraser & Drag Multi-Cell Selection
+  const [splitCellsTarget, setSplitCellsTarget] = useState<{
+    table: HTMLTableElement;
+    cell: HTMLTableCellElement;
+    hasMulti: boolean;
+  } | null>(null);
+  const [formulaDialogTarget, setFormulaDialogTarget] = useState<{
+    table: HTMLTableElement;
+    cell: HTMLTableCellElement;
+  } | null>(null);
+  const [tableDrawMode, setTableDrawMode] = useState<'none' | 'draw' | 'eraser'>('none');
+  const tableDragStartCellRef = useRef<HTMLTableCellElement | null>(null);
+  const isTableDraggingRef = useRef(false);
+
   const [tableWidth, setTableWidth] = useState('100%');
   const [cellPadding, setCellPadding] = useState('medium');
   const [tableAlign, setTableAlign] = useState('left');
@@ -241,6 +277,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   const [textWrapping, setTextWrapping] = useState<'none' | 'around'>('none');
 
   useEffect(() => {
+    dirtyPropFieldsRef.current = new Set();
     if (propertiesTable) {
       const currentWidth = propertiesTable.style.width || '100%';
       setTableWidth(currentWidth);
@@ -518,54 +555,21 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     const cell = contextMenu.cell;
     const table = contextMenu.table;
     if (!cell || !table) return;
-    
-    setSortColIndex(cell.cellIndex);
+    const pos = getCellGridPosition(table, cell);
+    setSortColIndex(pos?.colIndex ?? cell.cellIndex ?? 0);
     setIsSortModalOpen(true);
   };
 
-  const applySortColumn = () => {
+  const applySortColumn = (criteria?: TableSortCriterion[], excludeHeader?: boolean) => {
     const table = contextMenu.table;
     if (!table) return;
 
     table.classList.add('is-resizing');
-
-    // Convert rows to array
-    const allRows = Array.from(table.rows);
-    
-    // Separate rows to sort vs. keep
-    const headerOffset = sortExcludeHeader ? 1 : 0;
-    const keepRows = allRows.slice(0, headerOffset);
-    const rowsToSort = allRows.slice(headerOffset);
-
-    rowsToSort.sort((rowA, rowB) => {
-      const cellA = rowA.cells[sortColIndex];
-      const cellB = rowB.cells[sortColIndex];
-      const textA = cellA ? cellA.textContent?.trim() || '' : '';
-      const textB = cellB ? cellB.textContent?.trim() || '' : '';
-
-      if (sortType === 'number' || (sortType === 'auto' && !isNaN(parseFloat(textA)) && !isNaN(parseFloat(textB)))) {
-        const numA = parseFloat(textA);
-        const numB = parseFloat(textB);
-        if (!isNaN(numA) && !isNaN(numB)) {
-          return sortDirection === 'asc' ? numA - numB : numB - numA;
-        }
-      }
-
-      // Otherwise sort as text
-      return sortDirection === 'asc'
-        ? textA.localeCompare(textB, undefined, { numeric: true, sensitivity: 'base' })
-        : textB.localeCompare(textA, undefined, { numeric: true, sensitivity: 'base' });
-    });
-
-    // Re-append rows in sorted order
-    const firstSortRow = rowsToSort[0] || keepRows[0];
-    const parent = firstSortRow ? firstSortRow.parentNode : table;
-    if (parent) {
-      // Clear sorted region from DOM
-      rowsToSort.forEach((row) => row.remove());
-      // Then append the sorted rows back
-      rowsToSort.forEach((row) => parent.appendChild(row));
-    }
+    const activeCriteria: TableSortCriterion[] =
+      criteria && criteria.length > 0
+        ? criteria
+        : [{ colIndex: sortColIndex, type: sortType, direction: sortDirection }];
+    sortTableRows(table, activeCriteria, excludeHeader ?? sortExcludeHeader);
 
     setTimeout(() => {
       table.classList.remove('is-resizing');
@@ -574,6 +578,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     setIsSortModalOpen(false);
 
     if (onContentChange && editorRef.current) {
+      editorRef.current.dataset.commitImmediate = 'true';
       onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
     }
   };
@@ -630,11 +635,11 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     const cell = contextMenu.cell;
     const table = contextMenu.table;
     if (!cell || !table) return;
-    if (splitTableCell(table, cell)) {
-      if (onContentChange && editorRef.current) {
-        onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
-      }
-    }
+    setSplitCellsTarget({
+      table,
+      cell,
+      hasMulti: getSelectedTableCells(table).length > 1,
+    });
   };
 
   const deleteRow = () => {
@@ -643,6 +648,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     if (!cell || !table) return;
     deleteTableRow(table, cell);
     if (onContentChange && editorRef.current) {
+      editorRef.current.dataset.commitImmediate = 'true';
       onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
     }
   };
@@ -653,6 +659,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     if (!cell || !table) return;
     deleteTableColumn(table, cell);
     if (onContentChange && editorRef.current) {
+      editorRef.current.dataset.commitImmediate = 'true';
       onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
     }
   };
@@ -662,8 +669,10 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     if (table) {
       clearSelectedCellHighlights(table);
       table.remove();
+      setSelectedTable(null);
       ensureEditorHasBlock(editorRef.current);
       if (onContentChange && editorRef.current) {
+        editorRef.current.dataset.commitImmediate = 'true';
         onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
       }
     }
@@ -671,6 +680,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const showProperties = () => {
     if (contextMenu.table) {
+      dirtyPropFieldsRef.current = new Set();
       setPropertiesTable(contextMenu.table);
       setIsTablePropertiesOpen(true);
     }
@@ -678,6 +688,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const handleContextAction = (action: string) => {
     setContextMenu((prev) => ({ ...prev, visible: false }));
+    const tbl = contextMenu.table;
+    const cell = contextMenu.cell;
+
     switch (action) {
       case 'insertRowAbove':
         insertRow('above');
@@ -697,6 +710,74 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       case 'splitCells':
         splitCells();
         break;
+      case 'splitTable': {
+        const row = cell?.closest('tr') as HTMLTableRowElement | null;
+        if (tbl && row && splitTableAtRow(tbl, row)) {
+          if (onContentChange && editorRef.current) {
+            editorRef.current.dataset.commitImmediate = 'true';
+            onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+          }
+        }
+        break;
+      }
+      case 'autoFitContents':
+        if (tbl) {
+          tbl.style.width = 'auto';
+          tbl.style.tableLayout = 'auto';
+          tbl.querySelectorAll('td, th').forEach((c) => {
+            (c as HTMLElement).style.width = '';
+          });
+          if (onContentChange && editorRef.current) {
+            editorRef.current.dataset.commitImmediate = 'true';
+            onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+          }
+        }
+        break;
+      case 'autoFitWindow':
+        if (tbl) {
+          tbl.style.width = '100%';
+          tbl.style.tableLayout = 'fixed';
+          tbl.querySelectorAll('td, th').forEach((c) => {
+            (c as HTMLElement).style.width = '';
+          });
+          if (onContentChange && editorRef.current) {
+            editorRef.current.dataset.commitImmediate = 'true';
+            onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+          }
+        }
+        break;
+      case 'distributeRows':
+        if (tbl) {
+          distributeTableRows(tbl);
+          if (onContentChange && editorRef.current) {
+            editorRef.current.dataset.commitImmediate = 'true';
+            onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+          }
+        }
+        break;
+      case 'distributeCols':
+        if (tbl) {
+          distributeTableColumns(tbl);
+          if (onContentChange && editorRef.current) {
+            editorRef.current.dataset.commitImmediate = 'true';
+            onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+          }
+        }
+        break;
+      case 'openFormula':
+        if (tbl && cell) {
+          setFormulaDialogTarget({ table: tbl, cell });
+        }
+        break;
+      case 'toggleRepeatHeader':
+        if (tbl) {
+          toggleRepeatHeaderRow(tbl);
+          if (onContentChange && editorRef.current) {
+            editorRef.current.dataset.commitImmediate = 'true';
+            onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+          }
+        }
+        break;
       case 'deleteRow':
         deleteRow();
         break;
@@ -710,7 +791,6 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
         showProperties();
         break;
       case 'toggleKeepTogether': {
-        const tbl = contextMenu.table;
         if (tbl) {
           const isCurrentlyKeepTogether = tbl.classList.contains('table-row-keep-together') || tbl.rows[0]?.getAttribute('data-cant-split') === 'true';
           const newValue = !isCurrentlyKeepTogether;
@@ -736,6 +816,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
           });
 
           if (onContentChange && editorRef.current) {
+            editorRef.current.dataset.commitImmediate = 'true';
             onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
           }
         }
@@ -751,167 +832,194 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const applyProperties = () => {
     if (!propertiesTable) return;
+    const dirty = dirtyPropFieldsRef.current;
+    const applyAll = dirty.size === 0;
 
-    propertiesTable.style.width = tableWidth;
+    if (applyAll || dirty.has('tableWidth')) {
+      propertiesTable.style.width = tableWidth;
+    }
 
-    // Feature 10: Text wrapping around Table ("Around" vs "None")
-    if (textWrapping === 'around') {
-      propertiesTable.style.float = tableAlign === 'right' ? 'right' : 'left';
-      propertiesTable.style.clear = 'none';
-      propertiesTable.style.display = 'table';
-      if (tableAlign === 'right') {
-        propertiesTable.style.marginLeft = '16px';
-        propertiesTable.style.marginRight = '0';
+    if (applyAll || dirty.has('textWrapping') || dirty.has('tableAlign')) {
+      if (textWrapping === 'around') {
+        propertiesTable.style.float = tableAlign === 'right' ? 'right' : 'left';
+        propertiesTable.style.clear = 'none';
+        propertiesTable.style.display = 'table';
+        if (tableAlign === 'right') {
+          propertiesTable.style.marginLeft = '16px';
+          propertiesTable.style.marginRight = '0';
+        } else {
+          propertiesTable.style.marginRight = '16px';
+          propertiesTable.style.marginLeft = '0';
+        }
+        propertiesTable.style.marginTop = '8px';
+        propertiesTable.style.marginBottom = '8px';
       } else {
-        propertiesTable.style.marginRight = '16px';
-        propertiesTable.style.marginLeft = '0';
+        propertiesTable.style.float = 'none';
+        propertiesTable.style.clear = 'both';
+        if (tableAlign === 'center') {
+          propertiesTable.style.marginLeft = 'auto';
+          propertiesTable.style.marginRight = 'auto';
+        } else if (tableAlign === 'right') {
+          propertiesTable.style.marginLeft = 'auto';
+          propertiesTable.style.marginRight = '0';
+        } else {
+          propertiesTable.style.marginLeft = '0';
+          propertiesTable.style.marginRight = 'auto';
+        }
+        propertiesTable.style.marginTop = '';
+        propertiesTable.style.marginBottom = '';
       }
-      propertiesTable.style.marginTop = '8px';
-      propertiesTable.style.marginBottom = '8px';
-    } else {
-      propertiesTable.style.float = 'none';
-      propertiesTable.style.clear = 'both';
-      if (tableAlign === 'center') {
-        propertiesTable.style.marginLeft = 'auto';
-        propertiesTable.style.marginRight = 'auto';
-      } else if (tableAlign === 'right') {
-        propertiesTable.style.marginLeft = 'auto';
-        propertiesTable.style.marginRight = '0';
-      } else {
-        propertiesTable.style.marginLeft = '0';
-        propertiesTable.style.marginRight = 'auto';
-      }
-      // Reset custom margins used for wrapping if wrapping is none
-      propertiesTable.style.marginTop = '';
-      propertiesTable.style.marginBottom = '';
     }
 
     const cells = Array.from(propertiesTable.querySelectorAll('td, th')) as HTMLTableCellElement[];
     cells.forEach((cell) => {
-      // Feature 7: Cell Padding / Cell Margins
-      if (customCellPadding) {
-        cell.style.padding = ''; // Reset shorthand padding
-        cell.style.paddingTop = `${padTopBottom}px`;
-        cell.style.paddingBottom = `${padTopBottom}px`;
-        cell.style.paddingLeft = `${padLeftRight}px`;
-        cell.style.paddingRight = `${padLeftRight}px`;
-      } else {
-        cell.style.paddingTop = '';
-        cell.style.paddingBottom = '';
-        cell.style.paddingLeft = '';
-        cell.style.paddingRight = '';
-        if (cellPadding === 'small') {
-          cell.style.padding = '4px 8px';
-        } else if (cellPadding === 'large') {
-          cell.style.padding = '12px 16px';
+      if (applyAll || dirty.has('padding')) {
+        if (customCellPadding) {
+          cell.style.padding = '';
+          cell.style.paddingTop = `${padTopBottom}px`;
+          cell.style.paddingBottom = `${padTopBottom}px`;
+          cell.style.paddingLeft = `${padLeftRight}px`;
+          cell.style.paddingRight = `${padLeftRight}px`;
         } else {
-          cell.style.padding = '8px 12px';
-        }
-      }
-
-      // Feature 8: Vertical Cell Alignment (Top, Center, Bottom)
-      cell.style.verticalAlign = verticalAlign;
-
-      if (borderColor === 'none') {
-        cell.style.border = 'none';
-      } else {
-        cell.style.border = `${borderWidth} solid ${borderColor}`;
-      }
-
-      // Feature 9: Column Width Restrictions
-      if (specifyColWidth) {
-        cell.style.width = `${colWidthVal}${colWidthUnit}`;
-      } else {
-        cell.style.width = '';
-      }
-    });
-
-    // Feature 9: Row Height Restrictions
-    const rows = Array.from(propertiesTable.rows);
-    rows.forEach((row) => {
-      if (specifyRowHeight) {
-        if (rowHeightMode === 'exactly') {
-          row.style.height = `${rowHeightVal}px`;
-          row.style.minHeight = '';
-          Array.from(row.cells).forEach((cell: any) => {
-            cell.style.height = `${rowHeightVal}px`;
-            cell.style.minHeight = '';
-          });
-        } else {
-          row.style.minHeight = `${rowHeightVal}px`;
-          row.style.height = '';
-          Array.from(row.cells).forEach((cell: any) => {
-            cell.style.minHeight = `${rowHeightVal}px`;
-            cell.style.height = '';
-          });
-        }
-      } else {
-        row.style.height = '';
-        row.style.minHeight = '';
-        Array.from(row.cells).forEach((cell: any) => {
-          cell.style.height = '';
-          cell.style.minHeight = '';
-        });
-      }
-
-      // Feature 6: Prevent Row from Splitting Across Pages (Row Keep-Together)
-      if (cantSplit) {
-        row.style.pageBreakInside = 'avoid';
-        row.style.breakInside = 'avoid';
-        row.setAttribute('data-cant-split', 'true');
-        row.classList.add('table-row-keep-together');
-      } else {
-        row.style.pageBreakInside = 'auto';
-        row.style.breakInside = 'auto';
-        row.removeAttribute('data-cant-split');
-        row.classList.remove('table-row-keep-together');
-      }
-    });
-
-    if (cantSplit) {
-      propertiesTable.classList.add('table-row-keep-together');
-    } else {
-      propertiesTable.classList.remove('table-row-keep-together');
-    }
-
-    const firstRow = propertiesTable.rows[0];
-    if (firstRow) {
-      Array.from(firstRow.cells).forEach((cell: any) => {
-        cell.style.backgroundColor = headerColor;
-      });
-    }
-
-    for (let i = 1; i < propertiesTable.rows.length; i++) {
-      const row = propertiesTable.rows[i];
-      const isEven = i % 2 === 0;
-      Array.from(row.cells).forEach((cell: any) => {
-        if (zebraStriping && isEven) {
-          cell.style.backgroundColor = '#f8fafc';
-        } else if (zebraStriping) {
-          cell.style.backgroundColor = 'transparent';
-        } else {
-          if (cell.style.backgroundColor === 'rgb(248, 250, 252)' || cell.style.backgroundColor === '#f8fafc') {
-            cell.style.backgroundColor = 'transparent';
+          cell.style.paddingTop = '';
+          cell.style.paddingBottom = '';
+          cell.style.paddingLeft = '';
+          cell.style.paddingRight = '';
+          if (cellPadding === 'small') {
+            cell.style.padding = '4px 8px';
+          } else if (cellPadding === 'large') {
+            cell.style.padding = '12px 16px';
+          } else {
+            cell.style.padding = '8px 12px';
           }
         }
-      });
+      }
+
+      if (applyAll || dirty.has('verticalAlign')) {
+        cell.style.verticalAlign = verticalAlign;
+      }
+
+      if (applyAll || dirty.has('borders')) {
+        if (borderColor === 'none') {
+          cell.style.border = 'none';
+        } else {
+          cell.style.border = `${borderWidth} solid ${borderColor}`;
+        }
+      }
+
+      if (applyAll || dirty.has('colWidth')) {
+        if (specifyColWidth) {
+          cell.style.width = `${colWidthVal}${colWidthUnit}`;
+        } else {
+          cell.style.width = '';
+        }
+      }
+    });
+
+    const rows = Array.from(propertiesTable.rows);
+    rows.forEach((row) => {
+      if (applyAll || dirty.has('rowHeight')) {
+        if (specifyRowHeight) {
+          if (rowHeightMode === 'exactly') {
+            row.style.height = `${rowHeightVal}px`;
+            row.style.minHeight = '';
+            Array.from(row.cells).forEach((cell: any) => {
+              cell.style.height = `${rowHeightVal}px`;
+              cell.style.minHeight = '';
+            });
+          } else {
+            row.style.minHeight = `${rowHeightVal}px`;
+            row.style.height = '';
+            Array.from(row.cells).forEach((cell: any) => {
+              cell.style.minHeight = `${rowHeightVal}px`;
+              cell.style.height = '';
+            });
+          }
+        } else {
+          row.style.height = '';
+          row.style.minHeight = '';
+          Array.from(row.cells).forEach((cell: any) => {
+            cell.style.height = '';
+            cell.style.minHeight = '';
+          });
+        }
+      }
+
+      if (applyAll || dirty.has('cantSplit')) {
+        if (cantSplit) {
+          row.style.pageBreakInside = 'avoid';
+          row.style.breakInside = 'avoid';
+          row.setAttribute('data-cant-split', 'true');
+          row.classList.add('table-row-keep-together');
+        } else {
+          row.style.pageBreakInside = 'auto';
+          row.style.breakInside = 'auto';
+          row.removeAttribute('data-cant-split');
+          row.classList.remove('table-row-keep-together');
+        }
+      }
+    });
+
+    if (applyAll || dirty.has('cantSplit')) {
+      if (cantSplit) {
+        propertiesTable.classList.add('table-row-keep-together');
+      } else {
+        propertiesTable.classList.remove('table-row-keep-together');
+      }
     }
 
-    if (repeatHeader) {
-      propertiesTable.setAttribute('data-repeat-header', 'true');
-    } else {
-      propertiesTable.removeAttribute('data-repeat-header');
+    if (applyAll || dirty.has('headerColor')) {
+      const firstRow = propertiesTable.rows[0];
+      if (firstRow) {
+        Array.from(firstRow.cells).forEach((cell: any) => {
+          cell.style.backgroundColor = headerColor;
+          if (headerColor && headerColor !== 'transparent') {
+            cell.setAttribute('data-cell-shading', headerColor);
+          } else {
+            cell.removeAttribute('data-cell-shading');
+          }
+        });
+      }
     }
 
-    if (keepTogether) {
-      propertiesTable.setAttribute('data-keep-together', 'true');
-    } else {
-      propertiesTable.removeAttribute('data-keep-together');
+    if (applyAll || dirty.has('zebraStriping')) {
+      for (let i = 1; i < propertiesTable.rows.length; i++) {
+        const row = propertiesTable.rows[i];
+        const isEven = i % 2 === 0;
+        Array.from(row.cells).forEach((cell: any) => {
+          if (zebraStriping && isEven) {
+            cell.style.backgroundColor = '#f8fafc';
+          } else if (zebraStriping) {
+            cell.style.backgroundColor = 'transparent';
+          } else {
+            if (cell.style.backgroundColor === 'rgb(248, 250, 252)' || cell.style.backgroundColor === '#f8fafc') {
+              cell.style.backgroundColor = 'transparent';
+            }
+          }
+        });
+      }
+    }
+
+    if (applyAll || dirty.has('repeatHeader')) {
+      if (repeatHeader) {
+        propertiesTable.setAttribute('data-repeat-header', 'true');
+      } else {
+        propertiesTable.removeAttribute('data-repeat-header');
+      }
+    }
+
+    if (applyAll || dirty.has('keepTogether')) {
+      if (keepTogether) {
+        propertiesTable.setAttribute('data-keep-together', 'true');
+      } else {
+        propertiesTable.removeAttribute('data-keep-together');
+      }
     }
 
     setIsTablePropertiesOpen(false);
 
     if (onContentChange && editorRef.current) {
+      editorRef.current.dataset.commitImmediate = 'true';
       onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
     }
   };
@@ -1058,9 +1166,24 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     };
   }, [isActivePage]);
 
+  // Sync global Draw Table / Eraser mode
+  useEffect(() => {
+    const onDrawMode = (e: Event) => {
+      const mode = ((e as CustomEvent).detail?.mode || 'none') as 'none' | 'draw' | 'eraser';
+      setTableDrawMode(mode);
+    };
+    window.addEventListener('prodoc:table-draw-mode', onDrawMode);
+    return () => window.removeEventListener('prodoc:table-draw-mode', onDrawMode);
+  }, []);
+
   // --- Image & Table Click Handling ---
   const handleEditorClick = (e: React.MouseEvent) => {
     if (selectionMode) handleSmartClick(e);
+    if (isTableDraggingRef.current) {
+      isTableDraggingRef.current = false;
+      return;
+    }
+
     const target = e.target as HTMLElement;
     if (target.tagName === 'IMG') {
       setSelectedImage(target);
@@ -1073,6 +1196,21 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     const clickedCell = target.closest('td, th') as HTMLTableCellElement | null;
     if (table) {
       setSelectedTable(table);
+
+      if (tableDrawMode !== 'none' && clickedCell) {
+        e.preventDefault();
+        e.stopPropagation();
+        const changed =
+          tableDrawMode === 'draw'
+            ? drawTableSplitByPoint(table, clickedCell, e.clientX, e.clientY)
+            : eraseTableBorderByPoint(table, clickedCell, e.clientX, e.clientY);
+        if (changed && onContentChange && editorRef.current) {
+          editorRef.current.dataset.commitImmediate = 'true';
+          onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+        }
+        return;
+      }
+
       if (clickedCell && e.shiftKey && lastSelectedCellRef.current && table.contains(lastSelectedCellRef.current)) {
         e.preventDefault();
         selectTableCellsRect(table, lastSelectedCellRef.current, clickedCell);
@@ -1230,14 +1368,22 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       if (isMathFieldFocused) return;
       if (selectedImage && editorRef.current.contains(selectedImage)) return;
 
+      const pendingEqId = editorRef.current.dataset.pendingEquationId;
+
       if (editorRef.current.innerHTML !== content) {
-        const isFocused = document.activeElement === editorRef.current || editorRef.current.contains(document.activeElement);
+        const isFocused = !pendingEqId && (document.activeElement === editorRef.current || editorRef.current.contains(document.activeElement));
         let savedOffset = 0;
         if (isFocused) savedOffset = getCaretCharacterOffsetWithin(editorRef.current);
 
         editorRef.current.innerHTML = content;
 
-        if (isFocused) {
+        if (pendingEqId) {
+          const pendingMf = editorRef.current.querySelector(`[data-equation-id="${pendingEqId}"] math-field`) as HTMLElement | null;
+          if (pendingMf) {
+            setActiveElementType('equation');
+            requestAnimationFrame(() => pendingMf.focus({ preventScroll: true }));
+          }
+        } else if (isFocused) {
           const newContentLength = getTextLength(editorRef.current);
           if (savedOffset <= newContentLength) {
             editorRef.current.focus({ preventScroll: true });
@@ -1248,14 +1394,24 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             }
           }
         }
+      } else if (pendingEqId) {
+        const pendingMf = editorRef.current.querySelector(`[data-equation-id="${pendingEqId}"] math-field`) as HTMLElement | null;
+        if (pendingMf) {
+          setActiveElementType('equation');
+          requestAnimationFrame(() => pendingMf.focus({ preventScroll: true }));
+        }
       }
     }
-  }, [content, pageNumber, totalPages, selectedImage, historyApplySeq]);
+  }, [content, pageNumber, totalPages, selectedImage, historyApplySeq, setActiveElementType]);
 
   // Track selection to update active element type (e.g., for showing Table tabs)
   useEffect(() => {
     const handleSelectionChange = () => {
       if (!editorRef.current) return;
+      if (editorRef.current.dataset.pendingEquationId) {
+        setActiveElementType('equation');
+        return;
+      }
       
       const activeEl = document.activeElement;
       if (activeEl && activeEl.tagName.toLowerCase() === 'math-field' && editorRef.current.contains(activeEl)) {
@@ -1425,6 +1581,25 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (readOnly) return;
+    if (e.key === 'Escape' && tableDrawMode !== 'none') {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent('prodoc:table-draw-mode', { detail: { mode: 'none' } }));
+      return;
+    }
+    if (e.key === 'F9') {
+      const sel = window.getSelection();
+      const anchor = sel?.anchorNode;
+      const anchorEl = anchor instanceof Element ? anchor : anchor?.parentElement;
+      const tbl = anchorEl?.closest('table') as HTMLTableElement | null;
+      if (tbl && editorRef.current?.contains(tbl)) {
+        e.preventDefault();
+        if (recalculateTableFormulas(tbl) > 0 && onContentChange && editorRef.current) {
+          editorRef.current.dataset.commitImmediate = 'true';
+          onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+        }
+        return;
+      }
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === '=' || e.code === 'Equal')) {
       e.preventDefault();
       insertEquationBox();
@@ -1460,6 +1635,59 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     if (!selection || !selection.rangeCount || !editorRef.current) return;
     const range = selection.getRangeAt(0);
 
+    // MS Word table row move (Alt+Shift+ArrowUp / ArrowDown) & Split Table (Ctrl/Cmd+Shift+Enter)
+    if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      const anchorEl =
+        range.anchorContainer instanceof Element
+          ? range.anchorContainer
+          : range.anchorContainer?.parentElement;
+      const cell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
+      const tbl = cell?.closest('table') as HTMLTableElement | null;
+      if (cell && tbl && editorRef.current.contains(tbl)) {
+        e.preventDefault();
+        if (moveTableRow(tbl, cell, e.key === 'ArrowUp' ? 'up' : 'down') && onContentChange) {
+          editorRef.current.dataset.commitImmediate = 'true';
+          onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+        }
+        return;
+      }
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key === 'Enter') {
+      const anchorEl =
+        range.anchorContainer instanceof Element
+          ? range.anchorContainer
+          : range.anchorContainer?.parentElement;
+      const cell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
+      const row = cell?.closest('tr') as HTMLTableRowElement | null;
+      const tbl = row?.closest('table') as HTMLTableElement | null;
+      if (cell && row && tbl && editorRef.current.contains(tbl)) {
+        e.preventDefault();
+        const validRows = Array.from(tbl.rows).filter(
+          (r) => r.getAttribute('data-repeated-header-row') !== 'true' && r.cells.length > 0
+        );
+        if (validRows[0] === row) {
+          const p = document.createElement('p');
+          p.innerHTML = '<br>';
+          tbl.before(p);
+          const nextRange = document.createRange();
+          nextRange.setStart(p, 0);
+          nextRange.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(nextRange);
+        } else {
+          const split = splitTableAtRow(tbl, row);
+          const firstCell = split?.querySelector('td, th') as HTMLTableCellElement | null;
+          if (firstCell) focusTableCellLikeWord(firstCell, false);
+        }
+        if (onContentChange) {
+          editorRef.current.dataset.commitImmediate = 'true';
+          onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+        }
+        return;
+      }
+    }
+
     // Clear selected table cell contents on Backspace/Delete without removing table structure
     if (e.key === 'Backspace' || e.key === 'Delete') {
       const anchorEl =
@@ -1486,6 +1714,34 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       }
     }
 
+    // Printable character typed while multiple table cells are highlighted replaces them cleanly
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      e.key.length === 1 &&
+      !isKeyboardLocked
+    ) {
+      const anchorEl =
+        range.anchorContainer instanceof Element
+          ? range.anchorContainer
+          : range.anchorContainer?.parentElement;
+      const activeTable =
+        (anchorEl?.closest('table') as HTMLTableElement | null) ||
+        (editorRef.current.querySelector('table:has(.selectedCell)') as HTMLTableElement | null);
+      if (activeTable) {
+        const selectedCells = getSelectedTableCells(activeTable);
+        if (selectedCells.length > 1) {
+          selectedCells.forEach((c) => {
+            c.innerHTML = '<br>';
+          });
+          clearSelectedCellHighlights(activeTable);
+          focusTableCellLikeWord(selectedCells[0], false);
+          editorRef.current.dataset.commitImmediate = 'true';
+        }
+      }
+    }
+
     if (e.key === 'ArrowDown') {
       const anchorEl =
         range.anchorContainer instanceof Element
@@ -1495,7 +1751,25 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       const currentTable = currentCell?.closest('table') as HTMLTableElement | null;
       const currentRow = currentCell?.closest('tr') as HTMLTableRowElement | null;
 
-      if (currentTable && currentRow && editorRef.current.contains(currentTable)) {
+      if (currentTable && currentRow && currentCell && editorRef.current.contains(currentTable)) {
+        const safeScale = scale || 1;
+        const cellRect = currentCell.getBoundingClientRect();
+        const caretRect = range.getBoundingClientRect();
+        const atBottomLine =
+          caretRect.height === 0 ||
+          cellRect.height === 0 ||
+          caretRect.bottom >= cellRect.bottom - 18 * safeScale;
+
+        if (atBottomLine) {
+          const nextRowCell = getAdjacentRowCellInColumn(currentTable, currentCell, 'down');
+          if (nextRowCell) {
+            e.preventDefault();
+            clearSelectedCellHighlights(currentTable);
+            focusTableCellLikeWord(nextRowCell, false);
+            return;
+          }
+        }
+
         const validRows = Array.from(currentTable.rows).filter(
           (r) => r.getAttribute('data-repeated-header-row') !== 'true' && r.cells.length > 0
         );
@@ -1579,6 +1853,26 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       const currentTable = currentCell?.closest('table') as HTMLTableElement | null;
       const currentRow = currentCell?.closest('tr') as HTMLTableRowElement | null;
 
+      if (currentTable && currentRow && currentCell && editorRef.current.contains(currentTable)) {
+        const safeScale = scale || 1;
+        const cellRect = currentCell.getBoundingClientRect();
+        const caretRect = range.getBoundingClientRect();
+        const atTopLine =
+          caretRect.height === 0 ||
+          cellRect.height === 0 ||
+          caretRect.top <= cellRect.top + 18 * safeScale;
+
+        if (atTopLine) {
+          const prevRowCell = getAdjacentRowCellInColumn(currentTable, currentCell, 'up');
+          if (prevRowCell) {
+            e.preventDefault();
+            clearSelectedCellHighlights(currentTable);
+            focusTableCellLikeWord(prevRowCell, false);
+            return;
+          }
+        }
+      }
+
       if (
         currentTable &&
         currentRow &&
@@ -1636,6 +1930,28 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     }
   };
 
+  const handleEditorPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    if (readOnly || isKeyboardLocked || isGestureLocked || !editorRef.current) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const anchor = sel.anchorNode;
+    const anchorEl = anchor instanceof Element ? anchor : anchor?.parentElement;
+    const cell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
+    const tbl = cell?.closest('table') as HTMLTableElement | null;
+    if (!cell || !tbl || !editorRef.current.contains(tbl)) return;
+
+    const htmlData = e.clipboardData?.getData('text/html') || '';
+    const plainData = e.clipboardData?.getData('text/plain') || '';
+    const matrix = parseClipboardTableMatrix(htmlData, plainData);
+    if (!matrix) return;
+
+    e.preventDefault();
+    if (pasteMatrixIntoTable(tbl, cell, matrix) && onContentChange) {
+      editorRef.current.dataset.commitImmediate = 'true';
+      onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+    }
+  };
+
   const selectWord = () => {
     const sel = window.getSelection();
     if (sel?.modify) {
@@ -1686,7 +2002,19 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   };
 
   const handleSmartPointerDown = (e: React.PointerEvent) => {
-    if (!selectionMode) return;
+    if (!selectionMode) {
+      if (e.button === 0 && tableDrawMode === 'none') {
+        const target = e.target as HTMLElement;
+        const cell = target.closest('td, th') as HTMLTableCellElement | null;
+        if (cell && editorRef.current?.contains(cell)) {
+          tableDragStartCellRef.current = cell;
+          isTableDraggingRef.current = false;
+        } else {
+          tableDragStartCellRef.current = null;
+        }
+      }
+      return;
+    }
     smartSelectionTriggeredRef.current = false;
     if (!isHeaderFooterMode && document.caretRangeFromPoint) {
       const range = document.caretRangeFromPoint(e.clientX, e.clientY);
@@ -1739,7 +2067,20 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   };
 
   const handleSmartPointerMove = (e: React.PointerEvent) => {
-    if (!selectionMode || !pointerStartRef.current) return;
+    if (!selectionMode) {
+      if (tableDragStartCellRef.current && (e.buttons & 1) === 1 && tableDrawMode === 'none') {
+        const elAtPt = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+        const hoverCell = elAtPt?.closest('td, th') as HTMLTableCellElement | null;
+        const startCell = tableDragStartCellRef.current;
+        const table = startCell.closest('table') as HTMLTableElement | null;
+        if (hoverCell && table && hoverCell !== startCell && table.contains(hoverCell)) {
+          isTableDraggingRef.current = true;
+          selectTableCellsRect(table, startCell, hoverCell);
+        }
+      }
+      return;
+    }
+    if (!pointerStartRef.current) return;
     if (Math.hypot(e.clientX - pointerStartRef.current.x, e.clientY - pointerStartRef.current.y) > 10) {
       if (wordPressTimerRef.current) clearTimeout(wordPressTimerRef.current);
       if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
@@ -1749,6 +2090,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   };
 
   const handleSmartPointerUp = () => {
+    tableDragStartCellRef.current = null;
     if (!selectionMode) return;
     if (wordPressTimerRef.current) clearTimeout(wordPressTimerRef.current);
     if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
@@ -2207,6 +2549,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
               handleInput(e as unknown as React.FormEvent<HTMLDivElement>);
             }}
             onInput={handleInput}
+            onPaste={handleEditorPaste}
             onKeyDown={handleKeyDown}
             onFocus={onFocus}
             onClick={handleEditorClick}
@@ -2376,6 +2719,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             onClose={() => setIsTablePropertiesOpen(false)}
             propertiesTable={propertiesTable}
             applyProperties={applyProperties}
+            markFieldDirty={markPropFieldDirty}
             tableWidth={tableWidth}
             setTableWidth={setTableWidth}
             tableAlign={tableAlign}
@@ -2423,6 +2767,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
           {/* Beautiful Table Column Sort Modal */}
           <SortModal
             isOpen={isSortModalOpen}
+            table={contextMenu.table}
             sortColIndex={sortColIndex}
             sortDirection={sortDirection}
             setSortDirection={setSortDirection}
@@ -2434,14 +2779,183 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             onApply={applySortColumn}
           />
 
+          {/* Split Cells Modal triggered from Context Menu */}
+          <SplitCellsModal
+            isOpen={!!splitCellsTarget}
+            hasMultiSelection={!!splitCellsTarget?.hasMulti}
+            onClose={() => setSplitCellsTarget(null)}
+            onApply={(cols, rows, mergeBefore) => {
+              if (!splitCellsTarget) return;
+              if (splitTableCellCustom(splitCellsTarget.table, splitCellsTarget.cell, cols, rows, mergeBefore)) {
+                if (onContentChange && editorRef.current) {
+                  editorRef.current.dataset.commitImmediate = 'true';
+                  onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                }
+              }
+            }}
+          />
+
+          {/* Formula Modal triggered from Context Menu */}
+          {formulaDialogTarget && (
+            <TableFormulaDialog
+              isOpen={true}
+              onClose={() => setFormulaDialogTarget(null)}
+              table={formulaDialogTarget.table}
+              activeCell={formulaDialogTarget.cell}
+            />
+          )}
+
+          {/* Draw Table / Eraser Active Indicator */}
+          {tableDrawMode !== 'none' && createPortal(
+            <div className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[10040] flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 text-white text-xs shadow-xl border border-slate-700 print:hidden">
+              {tableDrawMode === 'draw' ? <PenLine size={12} className="text-emerald-400" /> : <Eraser size={12} className="text-amber-400" />}
+              <span>{tableDrawMode === 'draw' ? 'Draw Table active — click cell to split' : 'Table Eraser active — click border to merge'}</span>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('prodoc:table-draw-mode', { detail: { mode: 'none' } }))}
+                className="ml-1 px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-semibold flex items-center gap-1"
+              >
+                <X size={11} /> Done
+              </button>
+            </div>,
+            document.body
+          )}
+
+          {/* Responsive Mobile & Tablet Floating Table Quick Bar */}
+          {selectedTable && editorElement?.contains(selectedTable) && tableDrawMode === 'none' && !contextMenu.visible && createPortal(
+            <div
+              role="toolbar"
+              aria-label="Mobile table actions"
+              className="lg:hidden fixed bottom-[calc(var(--ds-status-bar-height,40px)+10px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[9980] max-w-[calc(100vw-16px)] flex items-center gap-[var(--ds-table-bar-gap,6px)] px-[var(--ds-table-bar-px,10px)] py-[var(--ds-table-bar-py,8px)] rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-2xl overflow-x-auto no-scrollbar print:hidden"
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  const sel = window.getSelection();
+                  const anchor = sel?.anchorNode;
+                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
+                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
+                  if (!cell) return;
+                  insertTableRow(selectedTable, cell, 'below');
+                  if (onContentChange && editorRef.current) {
+                    editorRef.current.dataset.commitImmediate = 'true';
+                    onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <Plus className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-emerald-600 shrink-0" /> Row
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const sel = window.getSelection();
+                  const anchor = sel?.anchorNode;
+                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
+                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
+                  if (!cell) return;
+                  insertTableColumn(selectedTable, cell, 'right');
+                  if (onContentChange && editorRef.current) {
+                    editorRef.current.dataset.commitImmediate = 'true';
+                    onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <Plus className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-cyan-600 shrink-0" /> Col
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const sel = window.getSelection();
+                  const anchor = sel?.anchorNode;
+                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
+                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
+                  if (!cell) return;
+                  if (getSelectedTableCells(selectedTable).length > 1) {
+                    mergeTableCells(selectedTable, cell);
+                    if (onContentChange && editorRef.current) {
+                      editorRef.current.dataset.commitImmediate = 'true';
+                      onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                    }
+                  } else {
+                    setSplitCellsTarget({ table: selectedTable, cell, hasMulti: false });
+                  }
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                {getSelectedTableCells(selectedTable).length > 1 ? (
+                  <>
+                    <Merge className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-indigo-600 shrink-0" /> Merge
+                  </>
+                ) : (
+                  <>
+                    <Split className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-purple-600 shrink-0" /> Split
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  dirtyPropFieldsRef.current = new Set();
+                  setPropertiesTable(selectedTable);
+                  setIsTablePropertiesOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <SlidersHorizontal className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-blue-600 shrink-0" /> Props
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  const sel = window.getSelection();
+                  const anchor = sel?.anchorNode;
+                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
+                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
+                  if (!cell) return;
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  setContextMenu({
+                    visible: true,
+                    x: Math.max(8, rect.left - 80),
+                    y: Math.max(8, rect.top - 420),
+                    cell,
+                    table: selectedTable,
+                  });
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <MoreHorizontal className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" /> Menu
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearSelectedCellHighlights(selectedTable);
+                  selectedTable.remove();
+                  setSelectedTable(null);
+                  ensureEditorHasBlock(editorRef.current);
+                  if (onContentChange && editorRef.current) {
+                    editorRef.current.dataset.commitImmediate = 'true';
+                    onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                  }
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 whitespace-nowrap"
+                title="Delete Table"
+              >
+                <Trash2 className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" />
+              </button>
+            </div>,
+            document.body
+          )}
+
           {/* Floating Equation Options Popover (triggered by ▼ handle) */}
           {equationMenu && createPortal(
             <div
               ref={equationMenuRef}
-              className="fixed z-[9999] w-60 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl py-1.5 text-xs text-slate-700 dark:text-slate-200 print:hidden overscroll-contain"
+              className="fixed z-[9999] w-64 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl py-1.5 text-xs text-slate-700 dark:text-slate-200 print:hidden overscroll-contain"
               style={{
-                left: Math.max(8, Math.min(equationMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1024) - 248)),
-                top: Math.max(8, Math.min(equationMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 768) - 280)),
+                left: Math.max(8, Math.min(equationMenu.x, (typeof window !== 'undefined' ? (window.visualViewport?.width || window.innerWidth) : 1024) - 264)),
+                top: Math.max(8, Math.min(equationMenu.y, (typeof window !== 'undefined' ? (window.visualViewport?.height || window.innerHeight) : 768) - 348)),
               }}
               onMouseDown={(e) => e.stopPropagation()}
             >

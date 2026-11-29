@@ -1,5 +1,6 @@
 
 import React, { createContext, useContext, useState, useRef, useEffect, useCallback } from 'react';
+import { subscribeSmartMenuOpen } from '../../../../utils/smartMenuCoordinator';
 
 interface LayoutTabContextType {
   activeMenu: string | null;
@@ -43,6 +44,11 @@ export const LayoutTabProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setActiveMenu(null);
     setTriggerElement(null);
   }, []);
+
+  useEffect(() => {
+    if (!activeMenu) return;
+    return subscribeSmartMenuOpen(activeMenu, closeMenu, true);
+  }, [activeMenu, closeMenu]);
 
   useEffect(() => {
     const handleResize = () => {

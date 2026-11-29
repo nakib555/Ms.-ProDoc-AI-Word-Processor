@@ -4,6 +4,10 @@ import {
   setLastActiveMathField,
   setLastActiveEditor,
   configureMathFieldElement,
+  syncMathFieldKeyboardSink,
+  focusMathFieldWithKeyboard,
+  toggleMathKeyboardMode,
+  getMathKeyboardMode,
   MathFieldEl,
 } from '../components/ribbon/tabs/InsertTab/symbols/equation_subTab/common/mathUtils';
 
@@ -12,15 +16,47 @@ export const useMathLive = (content: string, containerRef: React.RefObject<HTMLE
     const container = containerRef.current;
     if (!container) return;
 
-    const configureAllMathFields = () => {
-      const fields = container.querySelectorAll('math-field');
-      fields.forEach((node) => configureMathFieldElement(node as MathFieldEl));
-    };
-    configureAllMathFields();
+    let isConfiguring = false;
+    let observer: MutationObserver | null = null;
 
-    const observer = new MutationObserver(() => {
+    const configureAllMathFields = () => {
+      if (isConfiguring) return;
+      isConfiguring = true;
+      observer?.disconnect();
+      try {
+        const fields = container.querySelectorAll('math-field');
+        const mathFieldCtor = typeof customElements !== 'undefined' ? customElements.get('math-field') : undefined;
+        fields.forEach((node) => {
+          const mf = node as MathFieldEl;
+          if (mathFieldCtor && !(mf instanceof mathFieldCtor) && !mf.shadowRoot) {
+            const fresh = document.createElement('math-field') as MathFieldEl;
+            Array.from(mf.attributes).forEach((attr) => {
+              fresh.setAttribute(attr.name, attr.value);
+            });
+            const val = mf.getAttribute('value') ?? mf.textContent ?? '';
+            fresh.textContent = val;
+            if (val) fresh.value = val;
+            configureMathFieldElement(fresh);
+            mf.replaceWith(fresh);
+            return;
+          }
+          configureMathFieldElement(mf);
+        });
+      } finally {
+        observer?.observe(container, { childList: true, subtree: true });
+        isConfiguring = false;
+      }
+    };
+
+    observer = new MutationObserver(() => {
       configureAllMathFields();
     });
+    configureAllMathFields();
+    if (typeof customElements !== 'undefined' && typeof customElements.whenDefined === 'function') {
+      customElements.whenDefined('math-field').then(() => {
+        configureAllMathFields();
+      }).catch(() => {});
+    }
     observer.observe(container, { childList: true, subtree: true });
 
     const clearSelectedWrappers = () => {
@@ -29,16 +65,22 @@ export const useMathLive = (content: string, containerRef: React.RefObject<HTMLE
       });
     };
 
-    // Track focus so Equation ribbon tools always know which math-field/editor page was last active
+    // Track focus so Equation ribbon tools and mobile keyboard sink stay in sync
     const handleFocusIn = (e: FocusEvent) => {
       setLastActiveEditor(container);
       const target = e.target as HTMLElement | null;
       if (target && target.tagName?.toLowerCase() === 'math-field') {
         configureMathFieldElement(target as MathFieldEl);
+        syncMathFieldKeyboardSink(target as MathFieldEl);
         setLastActiveMathField(target as MathFieldEl);
         clearSelectedWrappers();
       }
     };
+
+    const handleMathKeyboardModeSync = () => {
+      configureAllMathFields();
+    };
+    window.addEventListener('prodoc:math-keyboard-mode', handleMathKeyboardModeSync);
 
     // 1. Sync value from math-field to DOM attribute for saving/exporting
     const handleInput = (e: Event) => {
@@ -196,6 +238,20 @@ export const useMathLive = (content: string, containerRef: React.RefObject<HTMLE
           }
         }
 
+        const kbdToggleBtn = target.closest('.equation-kbd-toggle') as HTMLElement | null;
+        if (kbdToggleBtn) {
+          const wrapper = kbdToggleBtn.closest('.equation-wrapper') as HTMLElement | null;
+          const mathField = wrapper?.querySelector('math-field') as MathFieldEl | null;
+          if (wrapper && mathField) {
+            e.preventDefault();
+            e.stopPropagation();
+            clearSelectedWrappers();
+            setLastActiveMathField(mathField);
+            toggleMathKeyboardMode(mathField);
+            return;
+          }
+        }
+
         const dropdownBtn = target.closest('.equation-dropdown') as HTMLElement | null;
         if (dropdownBtn) {
           const wrapper = dropdownBtn.closest('.equation-wrapper') as HTMLElement | null;
@@ -219,6 +275,19 @@ export const useMathLive = (content: string, containerRef: React.RefObject<HTMLE
           }
         }
 
+        const directMathField = target.closest('math-field') as MathFieldEl | null;
+        if (directMathField) {
+          clearSelectedWrappers();
+          configureMathFieldElement(directMathField);
+          setLastActiveMathField(directMathField);
+          if (getMathKeyboardMode() === 'os') {
+            focusMathFieldWithKeyboard(directMathField, 'os');
+          } else {
+            focusMathFieldWithKeyboard(directMathField, 'math');
+          }
+          return;
+        }
+
         const wrapper = target.closest('.equation-wrapper');
         if (wrapper && target.tagName.toLowerCase() !== 'math-field') {
              clearSelectedWrappers();
@@ -226,8 +295,9 @@ export const useMathLive = (content: string, containerRef: React.RefObject<HTMLE
              if (mathField) {
                  e.preventDefault();
                  e.stopPropagation();
+                 configureMathFieldElement(mathField);
                  setLastActiveMathField(mathField);
-                 mathField.focus();
+                 focusMathFieldWithKeyboard(mathField);
              }
         } else if (!wrapper) {
              clearSelectedWrappers();
@@ -242,6 +312,7 @@ export const useMathLive = (content: string, containerRef: React.RefObject<HTMLE
     
     return () => {
       observer.disconnect();
+      window.removeEventListener('prodoc:math-keyboard-mode', handleMathKeyboardModeSync);
       container.removeEventListener('focusin', handleFocusIn);
       container.removeEventListener('input', handleInput);
       container.removeEventListener('keydown', handleKeyDown);

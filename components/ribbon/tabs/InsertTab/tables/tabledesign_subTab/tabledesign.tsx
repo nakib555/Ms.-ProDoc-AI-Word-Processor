@@ -1,12 +1,14 @@
-
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { RibbonSection } from '../../../../common/RibbonSection';
 import { RibbonButton } from '../../../../common/RibbonButton';
 import { MenuPortal } from '../../../../common/MenuPortal';
 import { CheckboxItem } from '../../../ViewTab/common/ViewTools';
-import { PaintBucket, PenTool, LayoutGrid, ChevronDown, Check } from 'lucide-react';
+import { PaintBucket, PenTool, LayoutGrid, ChevronDown, Check, X } from 'lucide-react';
 import {
+  applyTableBorders,
   applyTableDesignOptions,
+  BorderPresetMode,
   getSelectedTableCells,
   readTableDesignState,
   TableDesignOptionsState,
@@ -17,6 +19,11 @@ const COLORS = [
   'transparent', '#ffffff', '#000000', '#f1f5f9', '#cbd5e1',
   '#94a3b8', '#ef4444', '#f97316', '#f59e0b', '#84cc16',
   '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#ec4899',
+];
+
+const PEN_COLORS = [
+  '#000000', '#334155', '#64748b', '#cbd5e1', '#1d4ed8',
+  '#0284c7', '#059669', '#d97706', '#dc2626', '#7c3aed',
 ];
 
 const BORDER_LINE_STYLES: Array<{ label: string; value: 'solid' | 'dashed' | 'dotted' | 'double' }> = [
@@ -33,6 +40,22 @@ const BORDER_WIDTHS = [
   { label: '3 pt', value: '4px' },
 ];
 
+const BORDER_PRESETS: Array<{ mode: BorderPresetMode; label: string; danger?: boolean; dividerBefore?: boolean }> = [
+  { mode: 'all', label: 'All Borders' },
+  { mode: 'outside', label: 'Outside Borders' },
+  { mode: 'inside', label: 'Inside Borders' },
+  { mode: 'insideH', label: 'Inside Horizontal Border' },
+  { mode: 'insideV', label: 'Inside Vertical Border' },
+  { mode: 'top', label: 'Top Border', dividerBefore: true },
+  { mode: 'bottom', label: 'Bottom Border' },
+  { mode: 'left', label: 'Left Border' },
+  { mode: 'right', label: 'Right Border' },
+  { mode: 'topBottom', label: 'Top & Bottom' },
+  { mode: 'diagDown', label: 'Diagonal Down Border', dividerBefore: true },
+  { mode: 'diagUp', label: 'Diagonal Up Border' },
+  { mode: 'none', label: 'No Border', danger: true, dividerBefore: true },
+];
+
 export const TableDesignTab: React.FC = () => {
   const [options, setOptions] = useState<TableDesignOptionsState>({
     headerRow: true,
@@ -43,14 +66,14 @@ export const TableDesignTab: React.FC = () => {
     bandedCols: false,
   });
   const [activeTheme, setActiveTheme] = useState<string>('slate');
-  const [openMenu, setOpenMenu] = useState<'styles' | 'shading' | 'lineStyle' | 'lineWidth' | 'borders' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'styles' | 'shading' | 'lineStyle' | 'lineWidth' | 'penColor' | 'borders' | null>(null);
   const [triggerEl, setTriggerEl] = useState<HTMLElement | null>(null);
   const bordersTriggerRef = useRef<HTMLDivElement | null>(null);
   const [borderStyle, setBorderStyle] = useState<'solid' | 'dashed' | 'dotted' | 'double'>('solid');
   const [borderWidth, setBorderWidth] = useState<string>('1px');
-  const [borderColor] = useState<string>('#334155');
+  const [borderColor, setBorderColor] = useState<string>('#334155');
   const [borderPainterActive, setBorderPainterActive] = useState<boolean>(false);
-  const [activeBorderMode, setActiveBorderMode] = useState<'all' | 'outside' | 'inside' | 'topBottom' | 'none' | null>(null);
+  const [activeBorderMode, setActiveBorderMode] = useState<BorderPresetMode | null>(null);
 
   useEffect(() => {
     const syncFromActiveTable = () => {
@@ -77,7 +100,7 @@ export const TableDesignTab: React.FC = () => {
   }, []);
 
   const toggleTableMenu = (
-    id: 'styles' | 'shading' | 'lineStyle' | 'lineWidth' | 'borders',
+    id: 'styles' | 'shading' | 'lineStyle' | 'lineWidth' | 'penColor' | 'borders',
     el: HTMLElement | null
   ) => {
     if (openMenu === id) {
@@ -129,7 +152,7 @@ export const TableDesignTab: React.FC = () => {
 
   const applyThemePreset = (themeKey: string) => {
     setActiveTheme(themeKey);
-    setOpenMenu(null);
+    closeTableMenu();
     runOnTable((table) => {
       applyTableDesignOptions(table, options, themeKey);
     });
@@ -141,69 +164,55 @@ export const TableDesignTab: React.FC = () => {
     const selected = getSelectedTableCells(table);
     const targets = selected.length > 0 ? selected : [cell];
     targets.forEach((c) => {
-      c.style.backgroundColor = color === 'transparent' ? '' : color;
+      if (color === 'transparent') {
+        c.style.backgroundColor = '';
+        c.removeAttribute('data-cell-shading');
+      } else {
+        c.style.backgroundColor = color;
+        c.setAttribute('data-cell-shading', color);
+      }
     });
     emitEditorInput(table);
-    setOpenMenu(null);
+    closeTableMenu();
   };
 
-  const applyBorderMode = (mode: 'all' | 'outside' | 'inside' | 'topBottom' | 'none') => {
+  const applyBorderMode = (mode: BorderPresetMode) => {
     const { cell, table } = getActiveCellAndTable();
     if (!cell || !table) return;
     setActiveBorderMode(mode);
     const rule = mode === 'none' ? 'none' : `${borderWidth} ${borderStyle} ${borderColor}`;
     const selected = getSelectedTableCells(table);
-    const targets = selected.length > 1 ? selected : (Array.from(table.querySelectorAll('td, th')) as HTMLTableCellElement[]);
-
-    if (mode === 'all' || mode === 'none') {
-      targets.forEach((c) => {
-        c.style.border = rule;
-      });
-    } else if (mode === 'topBottom') {
-      targets.forEach((c) => {
-        c.style.border = 'none';
-        c.style.borderTop = rule;
-        c.style.borderBottom = rule;
-      });
-    } else if (mode === 'outside') {
-      const rows = Array.from(table.rows);
-      rows.forEach((row, rIdx) => {
-        const cells = Array.from(row.cells);
-        cells.forEach((c, cIdx) => {
-          c.style.border = 'none';
-          if (rIdx === 0) c.style.borderTop = rule;
-          if (rIdx === rows.length - 1) c.style.borderBottom = rule;
-          if (cIdx === 0) c.style.borderLeft = rule;
-          if (cIdx === cells.length - 1) c.style.borderRight = rule;
-        });
-      });
-    } else if (mode === 'inside') {
-      const rows = Array.from(table.rows);
-      rows.forEach((row, rIdx) => {
-        const cells = Array.from(row.cells);
-        cells.forEach((c, cIdx) => {
-          c.style.border = rule;
-          if (rIdx === 0) c.style.borderTop = 'none';
-          if (rIdx === rows.length - 1) c.style.borderBottom = 'none';
-          if (cIdx === 0) c.style.borderLeft = 'none';
-          if (cIdx === cells.length - 1) c.style.borderRight = 'none';
-        });
-      });
-    }
-
+    applyTableBorders(table, mode, rule, selected.length > 0 ? selected : [cell]);
     emitEditorInput(table);
-    setOpenMenu(null);
+    closeTableMenu();
   };
 
-  // Interactive Border Painter Mode
+  // Interactive Border Painter Mode: edge-aware border painting or full cell border
   useEffect(() => {
     if (!borderPainterActive) return;
 
+    document.body.style.cursor = 'crosshair';
     const handleClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       const cell = target?.closest('.prodoc-editor td, .prodoc-editor th') as HTMLTableCellElement | null;
       if (!cell) return;
-      cell.style.border = `${borderWidth} ${borderStyle} ${borderColor}`;
+      const rect = cell.getBoundingClientRect();
+      const rule = `${borderWidth} ${borderStyle} ${borderColor}`;
+      const edgeThreshold = 10;
+      const dTop = Math.abs(e.clientY - rect.top);
+      const dBottom = Math.abs(rect.bottom - e.clientY);
+      const dLeft = Math.abs(e.clientX - rect.left);
+      const dRight = Math.abs(rect.right - e.clientX);
+      const minEdge = Math.min(dTop, dBottom, dLeft, dRight);
+
+      if (minEdge <= edgeThreshold) {
+        if (minEdge === dTop) cell.style.borderTop = rule;
+        else if (minEdge === dBottom) cell.style.borderBottom = rule;
+        else if (minEdge === dLeft) cell.style.borderLeft = rule;
+        else cell.style.borderRight = rule;
+      } else {
+        cell.style.border = rule;
+      }
       emitEditorInput(cell);
     };
 
@@ -214,6 +223,7 @@ export const TableDesignTab: React.FC = () => {
     document.addEventListener('click', handleClick);
     window.addEventListener('keydown', handleKey);
     return () => {
+      document.body.style.cursor = '';
       document.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKey);
     };
@@ -274,7 +284,7 @@ export const TableDesignTab: React.FC = () => {
                className="h-14 w-6 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700 rounded transition-colors"
                title="More Table Styles"
              >
-                 <ChevronDown size={12} className="dark:text-slate-400" />
+                 <ChevronDown size={12} className={`dark:text-slate-400 transition-transform duration-150 ${openMenu === 'styles' ? 'rotate-180' : ''}`} />
              </button>
 
              <MenuPortal
@@ -282,11 +292,12 @@ export const TableDesignTab: React.FC = () => {
                activeMenu={openMenu}
                triggerElement={triggerEl}
                closeMenu={closeTableMenu}
-               width={204}
+               width={216}
                title="Table Styles"
              >
-               <div className="p-1.5 flex flex-col gap-0.5">
+               <div className="p-1.5 flex flex-col gap-0.5 max-h-72 overflow-y-auto">
                  {Object.keys(TABLE_DESIGN_THEMES).map((key) => {
+                   const theme = TABLE_DESIGN_THEMES[key];
                    const isSelected = activeTheme === key;
                    return (
                      <button
@@ -296,11 +307,11 @@ export const TableDesignTab: React.FC = () => {
                        aria-checked={isSelected}
                        onMouseDown={(e) => e.preventDefault()}
                        onClick={() => applyThemePreset(key)}
-                       className={`w-full text-left px-2.5 py-1.5 rounded text-xs capitalize flex items-center justify-between gap-2 ${isSelected ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-900/30 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                       className={`w-full text-left px-2.5 py-1.5 rounded text-xs flex items-center justify-between gap-2 ${isSelected ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-900/30 dark:text-blue-300' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'}`}
                      >
                        <span className="flex items-center gap-2 min-w-0">
-                         <span className="w-3.5 h-3.5 rounded border border-slate-300 dark:border-slate-600 shrink-0" style={{ backgroundColor: TABLE_DESIGN_THEMES[key].headerBg === 'transparent' ? '#ffffff' : TABLE_DESIGN_THEMES[key].headerBg }} />
-                         <span className="truncate">{key} Table</span>
+                         <span className="w-3.5 h-3.5 rounded border border-slate-300 dark:border-slate-600 shrink-0" style={{ backgroundColor: theme.headerBg === 'transparent' ? '#ffffff' : theme.headerBg }} />
+                         <span className="truncate">{theme.label}</span>
                        </span>
                        {isSelected && <Check size={12} className="shrink-0 text-blue-600 dark:text-blue-400" />}
                      </button>
@@ -315,13 +326,16 @@ export const TableDesignTab: React.FC = () => {
           <div className="flex items-center gap-2 h-full px-1">
               <div className="flex flex-col gap-1.5 relative">
                   <button
+                    type="button"
                     onMouseDown={(e) => e.preventDefault()}
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu === 'shading'}
                     className="flex items-center gap-2 px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 transition-colors"
                     onClick={(e) => toggleTableMenu('shading', e.currentTarget)}
                   >
                       <PaintBucket size={14} className="text-blue-600 dark:text-blue-400"/> 
                       <span className="text-[11px] font-medium">Shading</span>
-                      <ChevronDown size={10} className="text-slate-400" />
+                      <ChevronDown size={10} className={`text-slate-400 transition-transform duration-150 ${openMenu === 'shading' ? 'rotate-180' : ''}`} />
                   </button>
 
                   <MenuPortal
@@ -329,15 +343,16 @@ export const TableDesignTab: React.FC = () => {
                     activeMenu={openMenu}
                     triggerElement={triggerEl}
                     closeMenu={closeTableMenu}
-                    width={184}
+                    width={196}
                     title="Cell Shading"
                   >
-                    <div className="p-2.5">
-                      <div className="text-[10px] font-bold uppercase text-slate-400 mb-2">Cell Shading</div>
+                    <div className="p-2.5 space-y-2">
+                      <div className="text-[10px] font-bold uppercase text-slate-400">Cell Shading</div>
                       <div className="grid grid-cols-5 gap-1.5">
                         {COLORS.map((c) => (
                           <button
                             key={c}
+                            type="button"
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={() => handleShading(c)}
                             title={c === 'transparent' ? 'No Fill' : c}
@@ -348,26 +363,39 @@ export const TableDesignTab: React.FC = () => {
                           </button>
                         ))}
                       </div>
+                      <label className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                        <span>Custom fill</span>
+                        <input
+                          type="color"
+                          aria-label="Custom cell shading color"
+                          onChange={(e) => handleShading(e.target.value)}
+                          className="w-6 h-5 p-0 border-0 rounded cursor-pointer bg-transparent"
+                        />
+                      </label>
                     </div>
                   </MenuPortal>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
+                    {/* Pen Style */}
                     <div className="relative">
                       <button
+                        type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={(e) => toggleTableMenu('lineStyle', e.currentTarget)}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenu === 'lineStyle'}
                         className="flex items-center gap-1 border px-1.5 py-1 rounded bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700"
                         title="Pen Style"
                       >
-                        <div className="w-7 h-0 border-t-2 border-slate-800 dark:border-slate-200" style={{ borderTopStyle: borderStyle }} />
-                        <ChevronDown size={10} className="dark:text-slate-400" />
+                        <div className="w-6 h-0 border-t-2" style={{ borderTopStyle: borderStyle, borderTopColor: borderColor }} />
+                        <ChevronDown size={10} className={`dark:text-slate-400 transition-transform duration-150 ${openMenu === 'lineStyle' ? 'rotate-180' : ''}`} />
                       </button>
                       <MenuPortal
                         id="lineStyle"
                         activeMenu={openMenu}
                         triggerElement={triggerEl}
                         closeMenu={closeTableMenu}
-                        width={120}
+                        width={126}
                         title="Pen Style"
                       >
                         <div className="p-1 flex flex-col gap-0.5">
@@ -389,18 +417,21 @@ export const TableDesignTab: React.FC = () => {
                       </MenuPortal>
                     </div>
 
+                    {/* Line Weight */}
                     <div className="relative">
                       <button
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={(e) => toggleTableMenu('lineWidth', e.currentTarget)}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenu === 'lineWidth'}
                         className="flex items-center gap-1 border px-1.5 py-1 rounded bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700"
                         title="Line Weight"
                       >
                         <span className="text-[10px] dark:text-slate-300">
                           {BORDER_WIDTHS.find((w) => w.value === borderWidth)?.label || '½ pt'}
                         </span>
-                        <ChevronDown size={10} className="dark:text-slate-400" />
+                        <ChevronDown size={10} className={`dark:text-slate-400 transition-transform duration-150 ${openMenu === 'lineWidth' ? 'rotate-180' : ''}`} />
                       </button>
                       <MenuPortal
                         id="lineWidth"
@@ -428,6 +459,57 @@ export const TableDesignTab: React.FC = () => {
                         </div>
                       </MenuPortal>
                     </div>
+
+                    {/* Pen Color */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={(e) => toggleTableMenu('penColor', e.currentTarget)}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenu === 'penColor'}
+                        className="flex items-center gap-1 border px-1.5 py-1 rounded bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700"
+                        title="Pen Color"
+                      >
+                        <span className="w-3 h-3 rounded-sm border border-slate-300 dark:border-slate-500" style={{ backgroundColor: borderColor }} />
+                        <ChevronDown size={10} className={`dark:text-slate-400 transition-transform duration-150 ${openMenu === 'penColor' ? 'rotate-180' : ''}`} />
+                      </button>
+                      <MenuPortal
+                        id="penColor"
+                        activeMenu={openMenu}
+                        triggerElement={triggerEl}
+                        closeMenu={closeTableMenu}
+                        width={176}
+                        title="Pen Color"
+                      >
+                        <div className="p-2.5 space-y-2">
+                          <div className="text-[10px] font-bold uppercase text-slate-400">Pen Color</div>
+                          <div className="grid grid-cols-5 gap-1.5">
+                            {PEN_COLORS.map((c) => (
+                              <button
+                                key={c}
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => { setBorderColor(c); closeTableMenu(); }}
+                                className={`w-6 h-6 rounded border hover:scale-110 transition-transform ${borderColor === c ? 'ring-2 ring-blue-500 border-blue-500' : 'border-slate-300 dark:border-slate-600'}`}
+                                style={{ backgroundColor: c }}
+                                title={c}
+                              />
+                            ))}
+                          </div>
+                          <label className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                            <span>More Colors</span>
+                            <input
+                              type="color"
+                              value={borderColor}
+                              aria-label="Custom pen color"
+                              onChange={(e) => { setBorderColor(e.target.value); closeTableMenu(); }}
+                              className="w-6 h-5 p-0 border-0 rounded cursor-pointer bg-transparent"
+                            />
+                          </label>
+                        </div>
+                      </MenuPortal>
+                    </div>
                   </div>
               </div>
               
@@ -438,6 +520,7 @@ export const TableDesignTab: React.FC = () => {
                   <RibbonButton
                     icon={LayoutGrid}
                     label="Borders"
+                    expanded={openMenu === 'borders'}
                     onClick={() => toggleTableMenu('borders', bordersTriggerRef.current)}
                     hasArrow
                   />
@@ -447,51 +530,36 @@ export const TableDesignTab: React.FC = () => {
                 activeMenu={openMenu}
                 triggerElement={triggerEl}
                 closeMenu={closeTableMenu}
-                width={184}
+                width={208}
                 title="Borders"
               >
-                <div className="py-1 flex flex-col">
-                  {(
-                    [
-                      { mode: 'all', label: 'All Borders' },
-                      { mode: 'outside', label: 'Outside Borders' },
-                      { mode: 'inside', label: 'Inside Borders' },
-                      { mode: 'topBottom', label: 'Top & Bottom' },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.mode}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={activeBorderMode === item.mode}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => applyBorderMode(item.mode)}
-                      className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between ${
-                        activeBorderMode === item.mode
-                          ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      {activeBorderMode === item.mode && <Check size={12} className="shrink-0" />}
-                    </button>
+                <div className="py-1 flex flex-col max-h-80 overflow-y-auto">
+                  {BORDER_PRESETS.map((item) => (
+                    <React.Fragment key={item.mode}>
+                      {item.dividerBefore && (
+                        <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
+                      )}
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={activeBorderMode === item.mode}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => applyBorderMode(item.mode)}
+                        className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between ${
+                          item.danger
+                            ? activeBorderMode === item.mode
+                              ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 font-semibold'
+                              : 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30'
+                            : activeBorderMode === item.mode
+                            ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        {activeBorderMode === item.mode && <Check size={12} className="shrink-0" />}
+                      </button>
+                    </React.Fragment>
                   ))}
-                  <div className="my-1 border-t border-slate-100 dark:border-slate-700" />
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={activeBorderMode === 'none'}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyBorderMode('none')}
-                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between ${
-                      activeBorderMode === 'none'
-                        ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 font-semibold'
-                        : 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30'
-                    }`}
-                  >
-                    <span>No Border</span>
-                    {activeBorderMode === 'none' && <Check size={12} className="shrink-0" />}
-                  </button>
                 </div>
               </MenuPortal>
               
@@ -500,16 +568,29 @@ export const TableDesignTab: React.FC = () => {
                     icon={PenTool}
                     label="Border Painter"
                     active={borderPainterActive}
-                    title={borderPainterActive ? 'Click any cell to paint border (Esc to exit)' : 'Paint Cell Borders'}
+                    title={borderPainterActive ? 'Click any cell border to paint (Esc to exit)' : 'Paint Cell Borders'}
                     onClick={() => setBorderPainterActive((p) => !p)}
                   />
               </div>
           </div>
       </RibbonSection>
+
+      {borderPainterActive && typeof document !== 'undefined' && createPortal(
+        <div className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[10040] flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 text-white text-xs shadow-xl border border-slate-700 print:hidden">
+          <PenTool size={12} className="text-blue-400" />
+          <span>Border Painter active — click any cell or border edge</span>
+          <button
+            type="button"
+            onClick={() => setBorderPainterActive(false)}
+            className="ml-1 px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-semibold flex items-center gap-1"
+          >
+            <X size={11} /> Done
+          </button>
+        </div>,
+        document.body
+      )}
     </>
   );
 };
 
 export default TableDesignTab;
-
-

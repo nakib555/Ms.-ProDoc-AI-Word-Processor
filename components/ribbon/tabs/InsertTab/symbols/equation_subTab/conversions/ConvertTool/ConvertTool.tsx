@@ -11,6 +11,7 @@ import {
   toggleActiveEquationDisplayMode,
 } from '../../common/mathUtils';
 import { computeAnchoredPopover } from '../../../../../../../../utils/viewportPosition';
+import { announceSmartMenuOpen, subscribeSmartMenuOpen } from '../../../../../../../../utils/smartMenuCoordinator';
 
 export const ConvertTool: React.FC = () => {
   const { conversionType, setConversionType } = useEquationTab();
@@ -67,11 +68,25 @@ export const ConvertTool: React.FC = () => {
 
   useEffect(() => {
     if (!isOpen) return;
+    announceSmartMenuOpen('equation-convert-menu', triggerRef.current);
+    const unsub = subscribeSmartMenuOpen('equation-convert-menu', () => setIsOpen(false), true);
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsOpen(false);
     };
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      setIsOpen(false);
+    };
     window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => {
+      unsub();
+      window.removeEventListener('keydown', handleEsc);
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+    };
   }, [isOpen]);
 
   return (
@@ -81,16 +96,18 @@ export const ConvertTool: React.FC = () => {
         label="Convert"
         onClick={toggle}
         hasArrow
+        active={isOpen}
         title="Convert Equation Format"
       />
       {isOpen &&
         typeof document !== 'undefined' &&
         createPortal(
-          <>
-            <div className="fixed inset-0 z-[9990]" onClick={() => setIsOpen(false)} />
             <div
               ref={menuRef}
-              className="fixed z-[9991] w-64 max-w-[calc(100vw-16px)] overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 text-xs"
+              role="menu"
+              data-smart-menu-id="equation-convert-menu"
+              aria-label="Convert Equation Format"
+              className="fixed z-[9991] w-64 max-w-[calc(100vw-16px)] overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 text-xs animate-in fade-in zoom-in-95 duration-100"
               style={menuStyle}
               onClick={(e) => e.stopPropagation()}
             >
@@ -164,8 +181,7 @@ export const ConvertTool: React.FC = () => {
               >
                 Change to Inline / Display
               </button>
-            </div>
-          </>,
+            </div>,
           document.body
         )}
     </div>

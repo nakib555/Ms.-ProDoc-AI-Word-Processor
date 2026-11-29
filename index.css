@@ -5,6 +5,137 @@
 
 :root {
   --table-row-animation-duration: 300ms;
+  --keyboard-zindex: 9950;
+  /* Centralized Multi-Device Sizing Defaults (Desktop; overridden live via config/deviceSizing.ts) */
+  --ds-header-height: 48px;
+  --ds-header-px: 16px;
+  --ds-header-gap: 16px;
+  --ds-header-logo-size: 32px;
+  --ds-header-logo-text: 18px;
+  --ds-header-title-text: 14px;
+  --ds-header-brand-text: 14px;
+  --ds-header-status-text: 10px;
+  --ds-header-icon-size: 20px;
+  --ds-header-avatar-size: 32px;
+  --ds-header-avatar-text: 12px;
+  --ds-header-action-hit: 34px;
+  --ds-tabbar-px: 8px;
+  --ds-tabbar-py: 6px;
+  --ds-tabbar-gap: 6px;
+  --ds-tab-px: 14px;
+  --ds-tab-py: 6px;
+  --ds-tab-text: 13.5px;
+  --ds-tab-icon: 16px;
+  --ds-tab-collapse-size: 28px;
+  --ds-tab-collapse-icon: 16px;
+  --ds-tab-arrow-icon: 14px;
+  --ds-ribbon-min-height: 112px;
+  --ds-ribbon-panel-px: 16px;
+  --ds-ribbon-panel-py: 6px;
+  --ds-ribbon-section-min-height: 92px;
+  --ds-ribbon-section-px: 12px;
+  --ds-ribbon-section-gap: 8px;
+  --ds-ribbon-btn-min-w: 70px;
+  --ds-ribbon-btn-h: 82px;
+  --ds-ribbon-btn-px: 10px;
+  --ds-ribbon-btn-py: 6px;
+  --ds-ribbon-btn-icon-pad: 6px;
+  --ds-ribbon-btn-icon: 22px;
+  --ds-ribbon-btn-text: 12px;
+  --ds-ribbon-btn-arrow: 11px;
+  --ds-status-bar-height: 40px;
+  --ds-status-bar-px: 16px;
+  --ds-status-bar-gap: 16px;
+  --ds-status-bar-text: 13px;
+  --ds-status-bar-compact-text: 12px;
+  --ds-status-bar-icon: 16px;
+  --ds-status-bar-touch: 28px;
+  --ds-status-bar-zoom-w: 96px;
+  --ds-selection-btn-size: 36px;
+  --ds-selection-icon-size: 16px;
+  --ds-selection-bar-gap: 8px;
+  --ds-selection-bar-px: 12px;
+  --ds-selection-bar-py: 8px;
+  --ds-table-bar-gap: 4px;
+  --ds-table-bar-px: 8px;
+  --ds-table-bar-py: 6px;
+  --ds-table-btn-px: 10px;
+  --ds-table-btn-py: 6px;
+  --ds-table-btn-text: 12px;
+  --ds-table-btn-icon: 13px;
+  --ds-select-xs-h: 28px;
+  --ds-select-sm-h: 32px;
+  --ds-select-md-h: 36px;
+  --ds-select-text: 13px;
+  --ds-select-option-text: 12.5px;
+  --ds-select-option-py: 6px;
+  --ds-select-icon: 13px;
+  --ds-toggle-sm-w: 32px;
+  --ds-toggle-sm-h: 18px;
+  --ds-toggle-sm-thumb: 14px;
+  --ds-toggle-sm-x-off: 2px;
+  --ds-toggle-sm-x-on: 15px;
+  --ds-toggle-md-w: 40px;
+  --ds-toggle-md-h: 20px;
+  --ds-toggle-md-thumb: 16px;
+  --ds-toggle-md-x-off: 2px;
+  --ds-toggle-md-x-on: 21px;
+  --ds-toggle-label-text: 12.5px;
+  --ds-toggle-desc-text: 10.5px;
+  --ds-eq-inline-scale: 1em;
+  --ds-eq-block-scale: 1.08em;
+  --ds-eq-min-w: 26px;
+  --ds-eq-min-h: 26px;
+  --ds-eq-pad-y: 4px;
+  --ds-eq-pad-x: 6px;
+  --ds-eq-block-pad-y: 12px;
+  --ds-eq-block-pad-x: 14px;
+  --ds-eq-handle-font: 11px;
+  --ds-eq-handle-hit: 18px;
+  --ds-eq-dropdown-font: 10px;
+  --ds-eq-dropdown-hit: 18px;
+  --ds-eq-kbd-hit: 20px;
+  --ds-eq-kbd-icon: 13px;
+  --ds-table-cell-py: 3px;
+  --ds-table-cell-px: 5px;
+  --ds-table-resize-hit: 14px;
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --ds-eq-inline-scale: 1.05em;
+    --ds-eq-block-scale: 1.12em;
+    --ds-eq-min-w: 32px;
+    --ds-eq-min-h: 30px;
+    --ds-eq-handle-hit: 22px;
+    --ds-eq-dropdown-hit: 22px;
+    --ds-eq-kbd-hit: 24px;
+    --ds-table-cell-py: 4px;
+    --ds-table-cell-px: 6px;
+    --ds-table-resize-hit: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --ds-eq-inline-scale: 1.12em;
+    --ds-eq-block-scale: 1.2em;
+    --ds-eq-min-w: 44px;
+    --ds-eq-min-h: 36px;
+    --ds-eq-pad-y: 6px;
+    --ds-eq-pad-x: 8px;
+    --ds-eq-block-pad-y: 14px;
+    --ds-eq-block-pad-x: 16px;
+    --ds-eq-handle-font: 14px;
+    --ds-eq-handle-hit: 28px;
+    --ds-eq-dropdown-font: 13px;
+    --ds-eq-dropdown-hit: 28px;
+    --ds-eq-kbd-hit: 28px;
+    --ds-eq-kbd-icon: 15px;
+    --ds-table-cell-py: 6px;
+    --ds-table-cell-px: 8px;
+    --ds-table-resize-hit: 22px;
+  }
 }
 
 /* Custom scrollbar for a cleaner look */
@@ -160,9 +291,11 @@ table:has([data-formula-outline]) {
   border: 1px solid #000000;
   box-sizing: border-box;
   min-width: 1em;
-  padding: 3px 5px;
+  padding: var(--ds-table-cell-py, 3px) var(--ds-table-cell-px, 5px);
   position: relative;
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 
@@ -333,13 +466,18 @@ tr.table-row-keep-together,
 .equation-wrapper {
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   border: 1px dashed transparent;
-  border-radius: 4px;
-  padding: 2px 4px;
+  border-radius: 5px;
+  padding: var(--ds-eq-pad-y, 4px) var(--ds-eq-pad-x, 6px);
   margin: 0 2px;
   transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
   position: relative;
   vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  box-sizing: border-box;
 }
 
 .equation-wrapper:hover,
@@ -365,12 +503,15 @@ tr.table-row-keep-together,
 .equation-handle {
   display: none;
   cursor: grab;
+  min-width: var(--ds-eq-handle-hit, 18px);
+  min-height: var(--ds-eq-handle-hit, 18px);
   padding: 0 4px;
   color: #64748b;
-  font-size: 11px;
+  font-size: var(--ds-eq-handle-font, 11px);
   line-height: 1;
   user-select: none;
-  border-radius: 3px;
+  border-radius: 4px;
+  flex-shrink: 0;
 }
 
 .equation-handle:hover {
@@ -381,12 +522,15 @@ tr.table-row-keep-together,
 .equation-dropdown {
   display: none;
   cursor: pointer;
+  min-width: var(--ds-eq-dropdown-hit, 18px);
+  min-height: var(--ds-eq-dropdown-hit, 18px);
   padding: 1px 5px;
   color: #64748b;
-  font-size: 10px;
+  font-size: var(--ds-eq-dropdown-font, 10px);
   line-height: 1;
   user-select: none;
-  border-radius: 3px;
+  border-radius: 4px;
+  flex-shrink: 0;
 }
 
 .equation-dropdown:hover {
@@ -394,24 +538,73 @@ tr.table-row-keep-together,
   background-color: rgba(59, 130, 246, 0.12);
 }
 
+.equation-kbd-toggle {
+  display: none;
+  cursor: pointer;
+  min-width: var(--ds-eq-kbd-hit, 20px);
+  min-height: var(--ds-eq-kbd-hit, 20px);
+  padding: 2px 5px;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 4px;
+  flex-shrink: 0;
+  gap: 3px;
+}
+
+.dark .equation-kbd-toggle {
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(100, 116, 139, 0.5);
+}
+
+.equation-kbd-toggle[data-kbd-mode="os"] {
+  color: #2563eb;
+  border-color: #60a5fa;
+  background: rgba(219, 234, 254, 0.9);
+}
+
+.dark .equation-kbd-toggle[data-kbd-mode="os"] {
+  color: #93c5fd;
+  border-color: #3b82f6;
+  background: rgba(30, 58, 138, 0.6);
+}
+
 .equation-wrapper:hover .equation-handle,
 .equation-wrapper:focus-within .equation-handle,
 .equation-wrapper[data-selected="true"] .equation-handle,
 .equation-wrapper:hover .equation-dropdown,
 .equation-wrapper:focus-within .equation-dropdown,
-.equation-wrapper[data-selected="true"] .equation-dropdown {
+.equation-wrapper[data-selected="true"] .equation-dropdown,
+.equation-wrapper:focus-within .equation-kbd-toggle,
+.equation-wrapper[data-selected="true"] .equation-kbd-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
+@media (hover: none) and (pointer: coarse) {
+  .equation-wrapper .equation-kbd-toggle,
+  .equation-wrapper .equation-dropdown {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
 .equation-wrapper[data-display="block"] {
   display: flex;
-  justify-content: center;
+  align-items: center;
   width: fit-content;
   max-width: 100%;
   margin: 0.75rem auto;
-  padding: 6px 12px;
+  padding: var(--ds-eq-block-pad-y, 12px) var(--ds-eq-block-pad-x, 14px);
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .equation-wrapper[data-display="block"][data-justification="left"] {
@@ -425,22 +618,38 @@ tr.table-row-keep-together,
 }
 
 .equation-wrapper[data-display="block"] math-field {
-  font-size: 1.08em;
+  font-size: var(--ds-eq-block-scale, 1.08em);
+  margin: 0 auto;
 }
 
 math-field {
-  min-width: 24px;
-  min-height: 24px;
+  font-size: var(--ds-eq-inline-scale, 1em);
+  min-width: var(--ds-eq-min-w, 26px);
+  min-height: var(--ds-eq-min-h, 26px);
+  max-width: 100%;
   outline: none;
   border: none;
   background: transparent;
-  padding: 2px;
+  padding: 4px 2px;
   --_placeholder-color: #3b82f6;
 }
 
-math-field::part(virtual-keyboard-toggle),
+math-field::part(virtual-keyboard-toggle) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ds-eq-kbd-hit, 22px);
+  min-height: var(--ds-eq-kbd-hit, 22px);
+  opacity: 0.75;
+}
+
 math-field::part(menu-toggle) {
   display: none;
+}
+
+math-virtual-keyboard,
+.ML__keyboard {
+  z-index: 9950 !important;
 }
 
 /* MS Word Structure Gallery Static Previews */
@@ -448,34 +657,53 @@ math-field::part(menu-toggle) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  line-height: 1.15;
+  line-height: 1.45;
+  padding: 0.3em 0.12em;
+  overflow: visible;
   color: inherit;
-  max-width: 100%;
   pointer-events: none;
 }
 
 .prodoc-struct-preview .ML__latex {
   width: auto !important;
-  max-width: 100%;
+  overflow: visible;
 }
 
 .prodoc-struct-slot {
-  display: inline-block !important;
-  width: 0.76em !important;
-  height: 0.76em !important;
-  min-width: 7px;
-  min-height: 7px;
+  display: inline-block;
+  line-height: 0;
   border: 1px dashed currentColor;
-  border-radius: 1.5px;
+  border-radius: 2px;
   background-color: rgba(59, 130, 246, 0.08);
   opacity: 0.85;
-  vertical-align: -0.08em;
+  vertical-align: baseline;
   box-sizing: border-box;
-  margin: 0 1px;
 }
 
 .prodoc-struct-slot > * {
   opacity: 0 !important;
+}
+
+.prodoc-contour-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.95em;
+  padding: 0 0.14em;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.prodoc-contour-op {
+  width: 1.55em;
+  height: 1.85em;
+  vertical-align: middle;
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+.prodoc-contour-op-wide {
+  width: 2.05em;
 }
 
 /* Print styles */
@@ -488,7 +716,8 @@ math-field::part(menu-toggle) {
     outline: none !important;
   }
   .equation-handle,
-  .equation-dropdown {
+  .equation-dropdown,
+  .equation-kbd-toggle {
     display: none !important;
   }
   .equation-wrapper {

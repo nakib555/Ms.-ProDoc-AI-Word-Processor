@@ -1,5 +1,6 @@
 
-import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
+import React, { createContext, useContext, useState, useRef, useEffect, useCallback } from 'react';
+import { subscribeSmartMenuOpen } from '../../../../utils/smartMenuCoordinator';
 
 interface InsertTabContextType {
   activeMenu: string | null;
@@ -19,31 +20,38 @@ export const InsertTabProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [triggerElement, setTriggerElement] = useState<HTMLElement | null>(null);
   const triggerRefs = useRef<{ [key: string]: HTMLElement | null }>({});
 
-  const registerTrigger = (id: string, el: HTMLElement | null) => {
+  const registerTrigger = useCallback((id: string, el: HTMLElement | null) => {
     triggerRefs.current[id] = el;
-  };
+  }, []);
 
-  const getTriggerElement = (id: string) => triggerRefs.current[id] || null;
+  const getTriggerElement = useCallback((id: string) => triggerRefs.current[id] || null, []);
 
-  const toggleMenu = (menuId: string) => {
-    if (activeMenu === menuId) {
-        setActiveMenu(null);
+  const toggleMenu = useCallback((menuId: string) => {
+    setActiveMenu((prev) => {
+      if (prev === menuId) {
         setTriggerElement(null);
-    } else {
-        const trigger = triggerRefs.current[menuId];
-        if (trigger) {
-            const rect = trigger.getBoundingClientRect();
-            setMenuPos({ top: rect.bottom, left: rect.left });
-            setTriggerElement(trigger);
-            setActiveMenu(menuId);
-        }
-    }
-  };
+        return null;
+      }
+      const trigger = triggerRefs.current[menuId];
+      if (trigger) {
+        const rect = trigger.getBoundingClientRect();
+        setMenuPos({ top: rect.bottom, left: rect.left });
+        setTriggerElement(trigger);
+        return menuId;
+      }
+      return prev;
+    });
+  }, []);
 
-  const closeMenu = () => {
+  const closeMenu = useCallback(() => {
     setActiveMenu(null);
     setTriggerElement(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!activeMenu) return;
+    return subscribeSmartMenuOpen(activeMenu, closeMenu, true);
+  }, [activeMenu, closeMenu]);
 
   useEffect(() => {
     const handleResize = () => {

@@ -1,7 +1,9 @@
 /* eslint-disable react-hooks/immutability, @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect } from 'react';
 import { useEditor } from '../../contexts/EditorContext';
-import { buildTableGrid, getCellsInLogicalColumn, mergeContinuationTables } from '../../utils/tableUtils';
+import { getDeviceType } from '../../hooks/useResponsive';
+import { resolveDeviceSizing } from '../../config/deviceSizing';
+import { autoFitTableColumnToContent, buildTableGrid, getCellsInLogicalColumn, mergeContinuationTables } from '../../utils/tableUtils';
 
 interface TableResizerOverlayProps {
   target: HTMLTableElement;
@@ -413,42 +415,108 @@ export const TableResizerOverlay: React.FC<TableResizerOverlayProps> = ({
     window.addEventListener('pointerup', handlePointerUp);
   };
 
+  const handleColDoubleClick = (e: React.MouseEvent<HTMLDivElement>, colIndex: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const firstRow = target.rows[0];
+    if (!firstRow) return;
+    const { logicalTableIndex } = getLogicalTableAndRowIndex(target, firstRow);
+    if (logicalTableIndex === -1) return;
+
+    if (!autoFitTableColumnToContent(target, colIndex)) return;
+
+    const grid = buildTableGrid(target);
+    const colWidths: (string | null)[] = [];
+    for (let c = 0; c < grid.colCount; c++) {
+      const cells = getCellsInLogicalColumn(target, c);
+      const rep = cells.find((cl) => (cl.colSpan || 1) === 1 && cl.style.width);
+      colWidths.push(rep ? rep.style.width : null);
+    }
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(content, 'text/html');
+    const body = doc.body;
+    mergeContinuationTables(body);
+
+    const tables = Array.from(body.querySelectorAll('table')) as HTMLTableElement[];
+    const tbl = tables[logicalTableIndex];
+    if (tbl) {
+      tbl.style.tableLayout = 'fixed';
+      colWidths.forEach((w, cIdx) => {
+        if (!w) return;
+        const tblCells = getCellsInLogicalColumn(tbl, cIdx);
+        tblCells.forEach((cl) => {
+          if ((cl.colSpan || 1) === 1) {
+            cl.style.width = w;
+            cl.style.minWidth = '';
+          }
+        });
+      });
+      setContent(body.innerHTML, true, { historyMode: 'immediate' });
+    } else {
+      onUpdate();
+    }
+  };
+
+  const baseHitPx = typeof window !== 'undefined'
+    ? resolveDeviceSizing(getDeviceType(window.innerWidth)).table.resizeHitPx
+    : 15;
+  const safeScale = scale || 1;
+  const hitSize = Math.max(12, baseHitPx / safeScale);
+  const hitOffset = hitSize / 2;
+
   return (
     <div className="absolute z-50 pointer-events-none" style={{ top: 0, left: 0, right: 0, bottom: 0 }}>
-      {handles.cols.map((col, i) => (
-        <div
-          key={`col-${i}`}
-          className={`absolute bg-blue-500 pointer-events-auto transition-opacity ${
-            activeHandle?.type === 'col' && activeHandle.index === col.index ? 'opacity-50' : 'opacity-0 hover:opacity-50'
-          }`}
-          style={{
-            left: col.left - 7 / scale,
-            top: col.top,
-            width: Math.max(10, 15 / scale),
-            height: col.height,
-            cursor: 'col-resize',
-            touchAction: 'none',
-          }}
-          onPointerDown={(e) => handleColPointerDown(e, col.cell, col.index)}
-        />
-      ))}
-      {handles.rows.map((row, i) => (
-        <div
-          key={`row-${i}`}
-          className={`absolute bg-blue-500 pointer-events-auto transition-opacity ${
-            activeHandle?.type === 'row' && activeHandle.index === row.index ? 'opacity-50' : 'opacity-0 hover:opacity-50'
-          }`}
-          style={{
-            left: row.left,
-            top: row.top - 7 / scale,
-            width: row.width,
-            height: Math.max(10, 15 / scale),
-            cursor: 'row-resize',
-            touchAction: 'none',
-          }}
-          onPointerDown={(e) => handleRowPointerDown(e, row.row, row.index)}
-        />
-      ))}
+      {handles.cols.map((col, i) => {
+        const isActive = activeHandle?.type === 'col' && activeHandle.index === col.index;
+        return (
+          <div
+            key={`col-${i}`}
+            title="Drag to resize column • Double-click to AutoFit"
+            className={`group/colhandle absolute pointer-events-auto transition-opacity flex items-center justify-center ${
+              isActive ? 'opacity-100' : 'opacity-35 md:opacity-0 hover:opacity-100'
+            }`}
+            style={{
+              left: col.left - hitOffset,
+              top: col.top,
+              width: hitSize,
+              height: col.height,
+              cursor: 'col-resize',
+              touchAction: 'none',
+            }}
+            onPointerDown={(e) => handleColPointerDown(e, col.cell, col.index)}
+            onDoubleClick={(e) => handleColDoubleClick(e, col.index)}
+          >
+            <div className={`w-[2px] h-full rounded-full ${isActive ? 'bg-blue-600' : 'bg-blue-500/80'}`} />
+            <div className="absolute w-1.5 h-4 rounded-full bg-blue-600/90 shadow-xs" />
+          </div>
+        );
+      })}
+      {handles.rows.map((row, i) => {
+        const isActive = activeHandle?.type === 'row' && activeHandle.index === row.index;
+        return (
+          <div
+            key={`row-${i}`}
+            title="Drag to resize row"
+            className={`group/rowhandle absolute pointer-events-auto transition-opacity flex items-center justify-center ${
+              isActive ? 'opacity-100' : 'opacity-35 md:opacity-0 hover:opacity-100'
+            }`}
+            style={{
+              left: row.left,
+              top: row.top - hitOffset,
+              width: row.width,
+              height: hitSize,
+              cursor: 'row-resize',
+              touchAction: 'none',
+            }}
+            onPointerDown={(e) => handleRowPointerDown(e, row.row, row.index)}
+          >
+            <div className={`h-[2px] w-full rounded-full ${isActive ? 'bg-blue-600' : 'bg-blue-500/80'}`} />
+            <div className="absolute h-1.5 w-4 rounded-full bg-blue-600/90 shadow-xs" />
+          </div>
+        );
+      })}
     </div>
   );
 };

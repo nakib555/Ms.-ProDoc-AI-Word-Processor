@@ -3,6 +3,7 @@ import React, { useLayoutEffect, useState, useRef, useEffect, useCallback } from
 import ReactDOM from 'react-dom';
 import { X } from 'lucide-react';
 import { useGestureContext } from '../../../contexts/GestureContext';
+import { announceSmartMenuOpen, subscribeSmartMenuOpen } from '../../../utils/smartMenuCoordinator';
 
 interface MenuPortalProps {
   id: string;
@@ -82,6 +83,19 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // Global smart menu coordination: opening another unrelated menu dismisses this one automatically
+  // Also dismiss MathLive virtual keyboard so ribbon menus/bottom sheets remain unobstructed on mobile
+  useEffect(() => {
+    if (!isOpen) return;
+    try {
+      (window as any).mathVirtualKeyboard?.hide?.({ animate: false });
+    } catch {
+      // Ignore if MathLive virtual keyboard is not initialized
+    }
+    announceSmartMenuOpen(id, triggerElement);
+    return subscribeSmartMenuOpen(id, closeMenu, isOpen);
+  }, [id, isOpen, triggerElement, closeMenu]);
 
   // Keyboard accessibility & smart menu navigation: dismiss on Escape, ArrowUp/Down/Home/End & type-ahead
   useEffect(() => {
@@ -314,12 +328,12 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
      };
 
      const handleOutsidePointerDown = (e: PointerEvent) => {
-         const target = e.target as Node | null;
+         const target = e.target as HTMLElement | null;
          if (!target) return;
          if (menuRef.current?.contains(target)) return;
          if (triggerElement && triggerElement.contains(target)) return;
-         // Allow nested SmartSelect/portaled child menus to remain interactive
-         if ((target as HTMLElement).closest?.('[role="listbox"]')) return;
+         // Allow nested SmartSelect/StudioDropdown portals owned by this menu to remain interactive
+         if (target.closest?.(`[data-owner-menu-id="${id}"]`) || target.closest?.('[role="listbox"]')) return;
          closeMenu();
      };
 
@@ -426,6 +440,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
         {/* Bottom Sheet Drawer with Smooth Spring/Deceleration Slide-Up & Exit */}
         <div 
           ref={menuRef}
+          data-smart-menu-id={id}
           className="relative z-10 w-full max-h-[85dvh] flex flex-col bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md rounded-t-[24px] sm:rounded-t-[28px] shadow-[0_-12px_40px_rgba(0,0,0,0.25)] border-t border-slate-200/80 dark:border-slate-800/80 pointer-events-auto overflow-hidden"
           style={{
             transform: dragOffset !== 0 
@@ -467,7 +482,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
 
           {/* Scrollable Content Container with Safe-Area Padding */}
           <div 
-            className="flex-1 overflow-y-auto px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] overscroll-contain text-slate-900 dark:text-slate-100"
+            className="flex-1 overflow-y-auto px-4 py-2.5 pb-[calc(env(safe-area-inset-bottom)+1rem)] overscroll-contain text-slate-900 dark:text-slate-100"
           >
             {children}
           </div>
@@ -499,6 +514,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     <div 
         ref={menuRef}
         role="menu"
+        data-smart-menu-id={id}
         aria-label={displayTitle}
         className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 flex flex-col py-1.5 animate-in fade-in zoom-in-95 duration-100 dark:text-slate-200 overscroll-contain"
         style={desktopStyle}

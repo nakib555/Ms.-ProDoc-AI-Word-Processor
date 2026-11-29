@@ -1,7 +1,8 @@
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search } from 'lucide-react';
 import { computeAnchoredPopover } from '../../../utils/viewportPosition';
+import { announceSmartMenuOpen, subscribeSmartMenuOpen, collectAncestorMenuIds } from '../../../utils/smartMenuCoordinator';
 
 export interface StudioDropdownItem {
   id: string;
@@ -52,6 +53,8 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
   variant = 'ghost',
   size = 'md',
 }) => {
+  const reactId = useId();
+  const smartMenuId = `studio-dropdown-${reactId}`;
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
@@ -60,6 +63,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [ownerMenuIds, setOwnerMenuIds] = useState<string[]>([]);
 
   const visibleItems = useMemo(() => {
     if (!items) return [];
@@ -97,6 +101,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
 
   useLayoutEffect(() => {
     if (isOpen) {
+      setOwnerMenuIds(collectAncestorMenuIds(triggerRef.current));
       updateCoords();
       let observer: ResizeObserver | null = null;
       if (menuRef.current && typeof ResizeObserver !== 'undefined') {
@@ -111,6 +116,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
         window.visualViewport?.removeEventListener('resize', updateCoords);
       };
     } else {
+      setOwnerMenuIds([]);
       setCoords(null);
       setQuery('');
       setHighlightedIdx(-1);
@@ -191,7 +197,10 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
     };
 
     let resizeObserver: ResizeObserver | null = null;
+    let unsubCoordinator: (() => void) | null = null;
     if (isOpen) {
+      announceSmartMenuOpen(smartMenuId, triggerRef.current);
+      unsubCoordinator = subscribeSmartMenuOpen(smartMenuId, () => setIsOpen(false), isOpen);
       document.addEventListener('pointerdown', handleClickOutside);
       document.addEventListener('keydown', handleKeyDown);
       window.addEventListener('resize', handleReposition);
@@ -202,13 +211,14 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
       }
     }
     return () => {
+      unsubCoordinator?.();
       document.removeEventListener('pointerdown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
       resizeObserver?.disconnect();
     };
-  }, [isOpen, updateCoords, customContent, actionableIndices, highlightedIdx, visibleItems]);
+  }, [isOpen, smartMenuId, updateCoords, customContent, actionableIndices, highlightedIdx, visibleItems]);
 
   const sizeClasses = size === 'sm'
     ? 'h-7 px-2 text-xs gap-1.5'
@@ -253,6 +263,8 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
         <div
           ref={menuRef}
           role="menu"
+          data-smart-menu-id={smartMenuId}
+          data-owner-menu-id={ownerMenuIds[0] || undefined}
           aria-label={title || label || 'Menu'}
           style={{
             position: 'fixed',
@@ -318,7 +330,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
                         }
                       }}
                       className={`
-                        w-full flex items-center justify-between px-3 py-1.5 text-xs text-left transition-colors
+                        w-full flex items-center justify-between px-3 py-2 sm:py-1.5 text-xs text-left transition-colors
                         ${item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
                         ${item.danger
                           ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import Ribbon from './components/Ribbon';
 import Editor from './components/Editor';
 import StatusBar from './components/StatusBar';
@@ -21,6 +21,8 @@ import { FileTabProvider, useFileTab } from './components/ribbon/tabs/FileTab/Fi
 import { FileModal } from './components/ribbon/tabs/FileTab/FileModal';
 import { X, CheckCircle2, AlertTriangle, Info, AlertCircle } from 'lucide-react';
 import { handleGlobalModalWheel } from './utils/modalScroll';
+import { useResponsive } from './hooks/useResponsive';
+import { applyDeviceSizingCssVars } from './config/deviceSizing';
 
 const AppContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<RibbonTab | null>(RibbonTab.HOME);
@@ -45,6 +47,11 @@ const AppContent: React.FC = () => {
     showDocumentText,
   } = useEditor();
   const { setActiveModal } = useFileTab();
+  const { deviceType } = useResponsive('print');
+
+  useLayoutEffect(() => {
+    applyDeviceSizingCssVars(deviceType);
+  }, [deviceType]);
 
   const handleTabChange = useCallback((tab: RibbonTab) => {
     setActiveTab(prev => prev === tab ? null : tab);
@@ -281,7 +288,7 @@ const AppContent: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-10 sm:bottom-11 left-3 right-3 sm:left-auto sm:right-5 z-[120] sm:max-w-sm flex items-center gap-2.5 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl shadow-xl border backdrop-blur-md text-xs font-medium transition-all duration-150 bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 no-print"
+          className="fixed bottom-[calc(var(--ds-status-bar-height,40px)+10px+env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-5 z-[120] sm:max-w-sm flex items-center gap-2.5 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl shadow-xl border backdrop-blur-md text-xs font-medium transition-all duration-150 bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 no-print"
         >
           {toast.type === 'success' && <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />}
           {toast.type === 'warning' && <AlertTriangle size={15} className="text-amber-600 shrink-0" />}

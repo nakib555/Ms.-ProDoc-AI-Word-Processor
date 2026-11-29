@@ -14,6 +14,7 @@ import {
   resolveUnicodeHexInput,
 } from '../../../../../utils/symbolCatalog';
 import { insertSymbolAtSelection } from './equation_subTab/common/mathUtils';
+import { SmartSelect } from '../../../../ui/SmartSelect';
 
 export type SymbolDialogTab = 'symbols' | 'special';
 type FontStyleMode = 'serif' | 'sans' | 'mono';
@@ -213,29 +214,32 @@ export const SymbolPickerDialog: React.FC<SymbolPickerDialogProps> = ({
 
             {activeTab === 'symbols' && (
               <div className="flex items-center gap-1.5 flex-wrap">
-                <select
-                  aria-label="Subset"
-                  value={activeCategory}
-                  onChange={(e) => setActiveCategory(e.target.value as 'All' | SymbolCategoryName)}
-                  className="px-2 py-1.5 text-[11px] font-medium rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  {CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      Subset: {cat}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-[155px]">
+                  <SmartSelect
+                    ariaLabel="Subset"
+                    size="xs"
+                    value={activeCategory}
+                    onChange={(val) => setActiveCategory(val as 'All' | SymbolCategoryName)}
+                    options={CATEGORIES.map((cat) => ({
+                      value: cat,
+                      label: `Subset: ${cat}`,
+                    }))}
+                  />
+                </div>
 
-                <select
-                  aria-label="Preview Font"
-                  value={fontStyle}
-                  onChange={(e) => setFontStyle(e.target.value as FontStyleMode)}
-                  className="px-2 py-1.5 text-[11px] font-medium rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="serif">Font: Serif (Normal)</option>
-                  <option value="sans">Font: Sans-Serif</option>
-                  <option value="mono">Font: Monospace</option>
-                </select>
+                <div className="w-[150px]">
+                  <SmartSelect
+                    ariaLabel="Preview Font"
+                    size="xs"
+                    value={fontStyle}
+                    onChange={(val) => setFontStyle(val as FontStyleMode)}
+                    options={[
+                      { value: 'serif', label: 'Font: Serif (Normal)' },
+                      { value: 'sans', label: 'Font: Sans-Serif' },
+                      { value: 'mono', label: 'Font: Monospace' },
+                    ]}
+                  />
+                </div>
 
                 <button
                   type="button"
@@ -401,10 +405,10 @@ export const SymbolPickerDialog: React.FC<SymbolPickerDialogProps> = ({
                           {item.previewLabel || item.char}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 break-words whitespace-normal leading-snug">
                             {item.name}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words whitespace-normal leading-snug">
                             {item.description}
                           </div>
                         </div>
@@ -438,10 +442,10 @@ export const SymbolPickerDialog: React.FC<SymbolPickerDialogProps> = ({
                 : selectedSpecial.previewLabel || selectedSpecial.char}
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 break-words whitespace-normal leading-snug">
                 {activeTab === 'symbols' ? selectedSymbol.name : selectedSpecial.name}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono break-words whitespace-normal leading-snug">
                 {activeTab === 'symbols'
                   ? `${selectedSymbol.codepoint} · ${selectedSymbol.category} (${selectedSymbol.subgroup})`
                   : `${selectedSpecial.codepoint} · Shortcut: ${selectedSpecial.shortcut}`}

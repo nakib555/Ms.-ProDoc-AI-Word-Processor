@@ -115,8 +115,9 @@ export const ColorTools: React.FC = () => {
     <>
        {/* Highlight Color */}
        <div className="flex items-center gap-0.5 group relative">
-          <div ref={(el) => registerTrigger('highlight_menu', el)} className="flex items-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 p-0.5">
+          <div ref={(el) => registerTrigger('highlight_menu', el)} className={`flex items-center rounded-md p-0.5 transition-colors ${activeMenu === 'highlight_menu' ? 'bg-blue-50 dark:bg-blue-900/40 ring-1 ring-blue-300 dark:ring-blue-700' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
             <button 
+                type="button"
                 className="p-1 rounded-sm hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex flex-col items-center justify-center h-6 w-7"
                 onClick={applyCurrentHighlight}
                 title="Text Highlight Color"
@@ -125,10 +126,14 @@ export const ColorTools: React.FC = () => {
                 <div className="h-1 w-full mt-0.5 border border-slate-200 dark:border-slate-600" style={{ backgroundColor: highlightColor }}></div>
             </button>
             <button 
-                className="h-6 w-3 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 rounded-sm"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={activeMenu === 'highlight_menu'}
+                aria-label="Highlight Color Options"
+                className="h-6 w-3.5 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 rounded-sm"
                 onClick={(e) => { e.stopPropagation(); toggleMenu('highlight_menu'); }}
             >
-                <ChevronDown size={10} className="text-slate-500 dark:text-slate-400"/>
+                <ChevronDown size={10} className={`transition-transform duration-150 ${activeMenu === 'highlight_menu' ? 'rotate-180 text-blue-600 dark:text-blue-300' : 'text-slate-500 dark:text-slate-400'}`}/>
             </button>
           </div>
        </div>
@@ -140,6 +145,7 @@ export const ColorTools: React.FC = () => {
                     {HIGHLIGHT_COLORS.map(c => (
                         <button 
                             key={c}
+                            type="button"
                             onClick={() => handleHighlight(c)}
                             className={`w-8 h-8 border hover:scale-110 transition-all flex items-center justify-center ${detectedHighlight.toLowerCase() === c.toLowerCase() ? 'border-slate-600 ring-1 ring-slate-400 shadow-sm z-10' : 'border-slate-200'}`}
                             style={{ backgroundColor: c }}
@@ -150,6 +156,7 @@ export const ColorTools: React.FC = () => {
                     ))}
                 </div>
                 <button 
+                    type="button"
                     onClick={removeHighlight}
                     className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-sm text-xs text-slate-700 dark:text-slate-300 flex items-center gap-2 mt-1"
                 >
@@ -163,8 +170,9 @@ export const ColorTools: React.FC = () => {
 
        {/* Font Color */}
        <div className="flex items-center gap-0.5 group relative">
-          <div ref={(el) => registerTrigger('font_color_menu', el)} className="flex items-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 p-0.5">
+          <div ref={(el) => registerTrigger('font_color_menu', el)} className={`flex items-center rounded-md p-0.5 transition-colors ${activeMenu === 'font_color_menu' ? 'bg-blue-50 dark:bg-blue-900/40 ring-1 ring-blue-300 dark:ring-blue-700' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
             <button 
+                type="button"
                 className="p-1 rounded-sm hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex flex-col items-center justify-center h-6 w-7"
                 onClick={() => executeCommand('foreColor', fontColor)}
                 title="Font Color"
@@ -173,10 +181,14 @@ export const ColorTools: React.FC = () => {
                 <div className="h-1 w-full mt-auto border border-slate-200 dark:border-slate-600" style={{ backgroundColor: fontColor }}></div>
             </button>
             <button 
-                className="h-6 w-3 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 rounded-sm"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={activeMenu === 'font_color_menu'}
+                aria-label="Font Color Options"
+                className="h-6 w-3.5 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 rounded-sm"
                 onClick={(e) => { e.stopPropagation(); toggleMenu('font_color_menu'); }}
             >
-                <ChevronDown size={10} className="text-slate-500 dark:text-slate-400"/>
+                <ChevronDown size={10} className={`transition-transform duration-150 ${activeMenu === 'font_color_menu' ? 'rotate-180 text-blue-600 dark:text-blue-300' : 'text-slate-500 dark:text-slate-400'}`}/>
             </button>
           </div>
        </div>
