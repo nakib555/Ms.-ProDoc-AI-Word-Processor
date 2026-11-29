@@ -17,6 +17,7 @@ import { GestureProvider } from './contexts/GestureContext';
 import { PageSetupDialog } from './components/ribbon/tabs/LayoutTab/page_setup/Margins/CustomMargin/PageSetupDialog';
 import { PageBordersDialog } from './components/ribbon/tabs/DesignTab/page_background/PageBordersDialog';
 import { WordCountDialog } from './components/WordCountDialog';
+import { SmartArtDialog } from './components/ribbon/tabs/InsertTab/illustrations/SmartArtDialog';
 import { FileTabProvider, useFileTab } from './components/ribbon/tabs/FileTab/FileTabContext';
 import { FileModal } from './components/ribbon/tabs/FileTab/FileModal';
 import { X, CheckCircle2, AlertTriangle, Info, AlertCircle } from 'lucide-react';
@@ -45,6 +46,10 @@ const AppContent: React.FC = () => {
     redo,
     activeEditingArea,
     showDocumentText,
+    activeSmartArt,
+    showSmartArtDialog,
+    smartArtDialogMode,
+    closeSmartArtDialog,
   } = useEditor();
   const { setActiveModal } = useFileTab();
   const { deviceType } = useResponsive('print');
@@ -85,6 +90,8 @@ const AppContent: React.FC = () => {
           'table layout': RibbonTab.TABLE_LAYOUT,
           'header-footer': RibbonTab.HEADER_FOOTER,
           'header & footer': RibbonTab.HEADER_FOOTER,
+          'smartart-design': RibbonTab.SMARTART_DESIGN,
+          'smartart design': RibbonTab.SMARTART_DESIGN,
       };
       const validValues = new Set<string>(Object.values(RibbonTab));
 
@@ -281,6 +288,14 @@ const AppContent: React.FC = () => {
       <WordCountDialog
         isOpen={showWordCountDialog}
         onClose={() => setShowWordCountDialog(false)}
+      />
+
+      {/* Global SmartArt Builder & Hierarchy Editor Dialog */}
+      <SmartArtDialog
+        isOpen={showSmartArtDialog}
+        mode={smartArtDialogMode}
+        initialConfig={activeSmartArt}
+        onClose={closeSmartArtDialog}
       />
 
       {/* Non-blocking Accessible Toast Banner */}

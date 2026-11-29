@@ -1,9 +1,9 @@
-
 import React, { useLayoutEffect, useState, useRef, useEffect, useCallback } from 'react';
 import ReactDOM from 'react-dom';
 import { X } from 'lucide-react';
 import { useGestureContext } from '../../../contexts/GestureContext';
 import { announceSmartMenuOpen, subscribeSmartMenuOpen } from '../../../utils/smartMenuCoordinator';
+import { getVisualViewportBox, VisualViewportBox } from '../../../utils/viewportPosition';
 
 interface MenuPortalProps {
   id: string;
@@ -16,35 +16,44 @@ interface MenuPortalProps {
   children: React.ReactNode;
 }
 
-export const MenuPortal: React.FC<MenuPortalProps> = ({ 
+export const MenuPortal: React.FC<MenuPortalProps> = ({
   id,
   activeMenu,
   triggerElement,
   menuPos,
-  closeMenu, 
-  width = 200, 
+  closeMenu,
+  width = 200,
   title,
-  children 
+  children,
 }) => {
   const isOpen = activeMenu === id;
   const menuRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{top: number, left: number, maxHeight?: string, maxWidth?: string} | null>(null);
-  const [isMobile, setIsMobile] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+  const [position, setPosition] = useState<{
+    top: number;
+    left: number;
+    maxHeight?: string;
+    maxWidth?: string;
+    placement: 'top' | 'bottom';
+  } | null>(null);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [vpBox, setVpBox] = useState<VisualViewportBox>(() => getVisualViewportBox());
   const [dragOffset, setDragOffset] = useState<number>(0);
-  
-  // Connect with GestureContext
+
   const { setSheetDragY, setIsDraggingSheet } = useGestureContext();
 
   const touchStartY = useRef<number | null>(null);
   const touchStartTime = useRef<number>(0);
   const lastTouchY = useRef<number>(0);
   const lastTouchTime = useRef<number>(0);
+  const lastInnerWidthRef = useRef<number>(typeof window !== 'undefined' ? window.innerWidth : 1024);
 
-  // Two-stage lifecycle to support true smooth slide-up and slide-down exit animations
   const isFirstMount = useRef(true);
   const [isRendered, setIsRendered] = useState<boolean>(isOpen);
   const [isVisible, setIsVisible] = useState<boolean>(false);
 
+  // Dismiss external soft keyboards cleanly before mobile sheet enters so keyboard retraction doesn't jump sheet
   useEffect(() => {
     if (isFirstMount.current) {
       isFirstMount.current = false;
@@ -55,10 +64,24 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     let unmountTimer: number | null = null;
 
     if (isOpen) {
+      if (isMobile && typeof document !== 'undefined') {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (
+          activeEl &&
+          activeEl !== document.body &&
+          !activeEl.closest('[data-smart-menu-id]') &&
+          (activeEl.isContentEditable ||
+            activeEl.tagName?.toLowerCase() === 'math-field' ||
+            ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName))
+        ) {
+          activeEl.blur();
+        }
+      }
+      setVpBox(getVisualViewportBox());
       setIsRendered(true);
       animTimer = window.setTimeout(() => {
         setIsVisible(true);
-      }, 20);
+      }, 24);
     } else {
       setIsVisible(false);
       setPosition(null);
@@ -73,19 +96,45 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
       if (animTimer) clearTimeout(animTimer);
       if (unmountTimer) clearTimeout(unmountTimer);
     };
-  }, [isOpen]);
+  }, [isOpen, isMobile]);
 
-  // Monitor viewport width to smoothly switch between desktop popover and mobile bottom sheet
+  // Monitor viewport width changes only (ignore virtual keyboard height shrink on mobile)
   useEffect(() => {
     const handleResize = () => {
-      setIsMobile(window.innerWidth < 768);
+      const nextW = window.innerWidth;
+      if (nextW !== lastInnerWidthRef.current) {
+        lastInnerWidthRef.current = nextW;
+        setIsMobile(nextW < 768);
+      }
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Global smart menu coordination: opening another unrelated menu dismisses this one automatically
-  // Also dismiss MathLive virtual keyboard so ribbon menus/bottom sheets remain unobstructed on mobile
+  // Lock mobile bottom sheet wrapper tightly to visualViewport when keyboard opens/closes inside sheet
+  useEffect(() => {
+    if (!isRendered || !isMobile) return;
+    let rafId = 0;
+    const syncViewport = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        setVpBox(getVisualViewportBox());
+      });
+    };
+    syncViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      cancelAnimationFrame(rafId);
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [isRendered, isMobile]);
+
+  // Global smart menu coordination + hide MathLive virtual keyboard
   useEffect(() => {
     if (!isOpen) return;
     try {
@@ -97,7 +146,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     return subscribeSmartMenuOpen(id, closeMenu, isOpen);
   }, [id, isOpen, triggerElement, closeMenu]);
 
-  // Keyboard accessibility & smart menu navigation: dismiss on Escape, ArrowUp/Down/Home/End & type-ahead
+  // Keyboard accessibility & smart menu navigation
   useEffect(() => {
     if (!isOpen) return;
 
@@ -133,7 +182,6 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
 
       if (e.key === 'ArrowDown') {
         if (!menuRef.current?.contains(activeEl) && activeEl?.tagName === 'INPUT') {
-          // Combobox inputs (e.g. FontFamilyTool) may handle their own ArrowDown or hand off into menu
           return;
         }
         e.preventDefault();
@@ -177,7 +225,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, closeMenu]);
 
-  // Sync ARIA expanded state onto triggerElement automatically (only the active menu updates it)
+  // Sync ARIA expanded state onto triggerElement automatically
   useEffect(() => {
     if (!isOpen || !triggerElement) return;
     const targetButton =
@@ -207,7 +255,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [isOpen]);
 
-  // Desktop floating position calculation
+  // Desktop floating position calculation (clamped to visualViewport)
   const calculatePosition = useCallback(() => {
     if (!isOpen || isMobile) return;
 
@@ -217,149 +265,152 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     let triggerBottom = 0;
     let triggerTop = 0;
     let triggerRight = 0;
-    
-    // 1. Determine anchor point
+
     if (triggerElement) {
-        const triggerRect = triggerElement.getBoundingClientRect();
-        top = triggerRect.bottom + 4;
-        left = triggerRect.left;
-        triggerHeight = triggerRect.height;
-        triggerBottom = triggerRect.bottom;
-        triggerTop = triggerRect.top;
-        triggerRight = triggerRect.right;
+      const triggerRect = triggerElement.getBoundingClientRect();
+      top = triggerRect.bottom + 4;
+      left = triggerRect.left;
+      triggerHeight = triggerRect.height;
+      triggerBottom = triggerRect.bottom;
+      triggerTop = triggerRect.top;
+      triggerRight = triggerRect.right;
     } else if (menuPos) {
-        top = menuPos.top;
-        left = menuPos.left;
-        triggerHeight = 60; // Approximate height of ribbon buttons
-        triggerBottom = menuPos.top - 4;
-        triggerTop = menuPos.top - triggerHeight - 4;
-        triggerRight = menuPos.left;
+      top = menuPos.top;
+      left = menuPos.left;
+      triggerHeight = 60;
+      triggerBottom = menuPos.top - 4;
+      triggerTop = menuPos.top - triggerHeight - 4;
+      triggerRight = menuPos.left;
     } else {
-        return; // No anchor
+      return;
     }
 
-    const vv = window.visualViewport;
-    const viewportWidth = Math.round(vv?.width || window.innerWidth);
-    const viewportHeight = Math.round(vv?.height || window.innerHeight);
+    const { top: vpTop, left: vpLeft, vw: viewportWidth, vh: viewportHeight } = getVisualViewportBox();
     const margin = viewportWidth < 640 ? 8 : 10;
     const maxViewportHeight = Math.max(80, Math.floor(viewportHeight * 0.85));
     let maxHeightStr = `${Math.min(maxViewportHeight, viewportHeight - margin * 2)}px`;
     const maxWidthStr = `${Math.max(120, viewportWidth - margin * 2)}px`;
+    let placement: 'top' | 'bottom' = 'bottom';
 
-    // 2. Adjust for viewport boundaries
+    const minLeft = vpLeft + margin;
+    const maxRight = vpLeft + viewportWidth - margin;
+    const minTop = vpTop + margin;
+    const maxBottom = vpTop + viewportHeight - margin;
+
     if (menuRef.current) {
-        const menuRect = menuRef.current.getBoundingClientRect();
-        let menuWidth = menuRect.width;
-        const menuHeight = menuRect.height;
-        
-        if (menuWidth > viewportWidth - margin * 2) {
-            menuWidth = viewportWidth - margin * 2;
-        }
+      const menuRect = menuRef.current.getBoundingClientRect();
+      let menuWidth = menuRect.width || (typeof width === 'number' ? width : 220);
+      const menuHeight = menuRect.height || 200;
 
-        // Horizontal Constraint (Right Edge)
-        if (left + menuWidth > viewportWidth - margin) {
-            if (triggerElement) {
-                left = triggerRight - menuWidth;
-            }
-            
-            // If it STILL overflows (or if no triggerElement), force it to viewport edge
-            if (left + menuWidth > viewportWidth - margin) {
-                left = viewportWidth - menuWidth - margin;
-            }
-        }
-        
-        // Horizontal Constraint (Left Edge)
-        if (left < margin) left = margin;
+      if (menuWidth > viewportWidth - margin * 2) {
+        menuWidth = viewportWidth - margin * 2;
+      }
 
-        // Vertical Constraint
-        const anchorTop = triggerElement ? triggerTop : top - triggerHeight - 4;
-        const spaceBelow = Math.max(0, viewportHeight - (triggerElement ? triggerBottom + 4 : top) - margin);
-        const spaceAbove = Math.max(0, anchorTop - 4 - margin);
-
-        if (spaceBelow < menuHeight && spaceAbove > spaceBelow) {
-            // Place above
-            const allowedAbove = Math.max(80, Math.min(maxViewportHeight, spaceAbove));
-            const renderedHeight = Math.min(menuHeight, allowedAbove);
-            top = Math.max(margin, anchorTop - renderedHeight - 4);
-            maxHeightStr = `${allowedAbove}px`;
-        } else {
-            // Place below
-            const maxAllowedBelow = Math.max(80, Math.min(maxViewportHeight, spaceBelow));
-            top = Math.max(margin, Math.min(top, viewportHeight - margin - Math.min(menuHeight, maxAllowedBelow)));
-            const remainingBelow = Math.max(80, Math.min(maxViewportHeight, viewportHeight - top - margin));
-            maxHeightStr = `${remainingBelow}px`;
+      if (left + menuWidth > maxRight) {
+        if (triggerElement) {
+          left = triggerRight - menuWidth;
         }
+        if (left + menuWidth > maxRight) {
+          left = maxRight - menuWidth;
+        }
+      }
+      if (left < minLeft) left = minLeft;
+
+      const anchorTop = triggerElement ? triggerTop : top - triggerHeight - 4;
+      const spaceBelow = Math.max(0, maxBottom - (triggerElement ? triggerBottom + 4 : top));
+      const spaceAbove = Math.max(0, anchorTop - 4 - minTop);
+
+      if (spaceBelow < menuHeight && spaceAbove > spaceBelow) {
+        placement = 'top';
+        const allowedAbove = Math.max(80, Math.min(maxViewportHeight, spaceAbove));
+        const renderedHeight = Math.min(menuHeight, allowedAbove);
+        top = Math.max(minTop, anchorTop - renderedHeight - 4);
+        maxHeightStr = `${allowedAbove}px`;
+      } else {
+        placement = 'bottom';
+        const maxAllowedBelow = Math.max(80, Math.min(maxViewportHeight, spaceBelow));
+        top = Math.max(minTop, Math.min(top, maxBottom - Math.min(menuHeight, maxAllowedBelow)));
+        const remainingBelow = Math.max(80, Math.min(maxViewportHeight, maxBottom - top));
+        maxHeightStr = `${remainingBelow}px`;
+      }
     } else {
-        const estimatedWidth = typeof width === 'number' ? width : 260;
-        const maxW = viewportWidth - margin * 2;
-        const clampedW = Math.min(maxW, estimatedWidth);
-        if (left + clampedW > viewportWidth - margin) {
-            left = Math.max(margin, viewportWidth - clampedW - margin);
-        }
-        if (left < margin) left = margin;
-        top = Math.max(margin, Math.min(top, viewportHeight - margin - 120));
+      const estimatedWidth = typeof width === 'number' ? width : 260;
+      const maxW = viewportWidth - margin * 2;
+      const clampedW = Math.min(maxW, estimatedWidth);
+      if (left + clampedW > maxRight) {
+        left = Math.max(minLeft, maxRight - clampedW);
+      }
+      if (left < minLeft) left = minLeft;
+      top = Math.max(minTop, Math.min(top, maxBottom - 120));
     }
-    
+
     const roundedTop = Math.round(top);
     const roundedLeft = Math.round(left);
 
-    setPosition(prev => {
-        if (prev && prev.top === roundedTop && prev.left === roundedLeft && prev.maxHeight === maxHeightStr && prev.maxWidth === maxWidthStr) return prev;
-        return { top: roundedTop, left: roundedLeft, maxHeight: maxHeightStr, maxWidth: maxWidthStr };
+    setPosition((prev) => {
+      if (
+        prev &&
+        prev.top === roundedTop &&
+        prev.left === roundedLeft &&
+        prev.maxHeight === maxHeightStr &&
+        prev.maxWidth === maxWidthStr &&
+        prev.placement === placement
+      ) {
+        return prev;
+      }
+      return { top: roundedTop, left: roundedLeft, maxHeight: maxHeightStr, maxWidth: maxWidthStr, placement };
     });
   }, [isOpen, isMobile, triggerElement, menuPos, width]);
 
-  // Use layout effect to measure and position before paint on desktop
   useLayoutEffect(() => {
     if (isOpen && isRendered && !isMobile) {
-       calculatePosition();
+      calculatePosition();
     }
   }, [isOpen, isRendered, isMobile, calculatePosition, width, children]);
 
-  // Handle Resize, Scroll, Dynamic Content Resize, and One-Click Outside PointerDown on desktop
   useEffect(() => {
-     if (!isOpen || !isRendered || isMobile) return;
-     
-     const handleEvent = (e: Event) => {
-         if (e.type === 'scroll' && menuRef.current && menuRef.current.contains(e.target as Node)) {
-             return;
-         }
-         requestAnimationFrame(calculatePosition);
-     };
+    if (!isOpen || !isRendered || isMobile) return;
 
-     const handleOutsidePointerDown = (e: PointerEvent) => {
-         const target = e.target as HTMLElement | null;
-         if (!target) return;
-         if (menuRef.current?.contains(target)) return;
-         if (triggerElement && triggerElement.contains(target)) return;
-         // Allow nested SmartSelect/StudioDropdown portals owned by this menu to remain interactive
-         if (target.closest?.(`[data-owner-menu-id="${id}"]`) || target.closest?.('[role="listbox"]')) return;
-         closeMenu();
-     };
+    const handleEvent = (e: Event) => {
+      if (e.type === 'scroll' && menuRef.current && menuRef.current.contains(e.target as Node)) {
+        return;
+      }
+      requestAnimationFrame(calculatePosition);
+    };
 
-     let resizeObserver: ResizeObserver | null = null;
-     if (menuRef.current && typeof ResizeObserver !== 'undefined') {
-         resizeObserver = new ResizeObserver(() => requestAnimationFrame(calculatePosition));
-         resizeObserver.observe(menuRef.current);
-     }
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (menuRef.current?.contains(target)) return;
+      if (triggerElement && triggerElement.contains(target)) return;
+      if (target.closest?.(`[data-owner-menu-id="${id}"]`) || target.closest?.('[role="listbox"]')) return;
+      closeMenu();
+    };
 
-     window.addEventListener('resize', handleEvent);
-     window.visualViewport?.addEventListener('resize', handleEvent);
-     window.addEventListener('scroll', handleEvent, true);
-     document.addEventListener('pointerdown', handleOutsidePointerDown);
+    let resizeObserver: ResizeObserver | null = null;
+    if (menuRef.current && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => requestAnimationFrame(calculatePosition));
+      resizeObserver.observe(menuRef.current);
+    }
 
-     return () => {
-         window.removeEventListener('resize', handleEvent);
-         window.visualViewport?.removeEventListener('resize', handleEvent);
-         window.removeEventListener('scroll', handleEvent, true);
-         document.removeEventListener('pointerdown', handleOutsidePointerDown);
-         resizeObserver?.disconnect();
-     };
-  }, [isOpen, isRendered, isMobile, calculatePosition, triggerElement, closeMenu]);
+    window.addEventListener('resize', handleEvent);
+    window.visualViewport?.addEventListener('resize', handleEvent);
+    window.visualViewport?.addEventListener('scroll', handleEvent);
+    window.addEventListener('scroll', handleEvent, true);
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+
+    return () => {
+      window.removeEventListener('resize', handleEvent);
+      window.visualViewport?.removeEventListener('resize', handleEvent);
+      window.visualViewport?.removeEventListener('scroll', handleEvent);
+      window.removeEventListener('scroll', handleEvent, true);
+      document.removeEventListener('pointerdown', handleOutsidePointerDown);
+      resizeObserver?.disconnect();
+    };
+  }, [id, isOpen, isRendered, isMobile, calculatePosition, triggerElement, closeMenu]);
 
   if (!isRendered) return null;
 
-  // Touch gesture handlers for mobile bottom sheet with velocity calculation & rubber-band physics
   const handleTouchStart = (e: React.TouchEvent) => {
     const clientY = e.touches[0].clientY;
     const now = Date.now();
@@ -375,10 +426,8 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     const currentY = e.touches[0].clientY;
     const now = Date.now();
     const rawDelta = currentY - touchStartY.current;
-
-    // Apply smooth rubber-band resistance when dragged upward
     const deltaY = rawDelta < 0 ? rawDelta * 0.25 : rawDelta;
-    
+
     setDragOffset(deltaY);
     setSheetDragY(deltaY);
 
@@ -391,44 +440,50 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
       const now = Date.now();
       const dt = Math.max(1, now - lastTouchTime.current);
       const dy = lastTouchY.current - touchStartY.current;
-      const velocity = dy / dt; // downward px/ms
+      const velocity = dy / dt;
 
-      // Dismiss if pulled past threshold or flicked downward with velocity
       if (dragOffset > 70 || (velocity > 0.45 && dragOffset > 20)) {
         closeMenu();
       }
     }
-    
+
     setDragOffset(0);
     setSheetDragY(0);
     setIsDraggingSheet(false);
     touchStartY.current = null;
   };
 
-  // Derive human-readable header title
-  const displayTitle = title || (id 
-    ? id.replace(/_menu$/, '')
-        .replace(/[_-]/g, ' ')
-        .replace(/\b\w/g, l => l.toUpperCase()) 
-    : 'Options');
+  const displayTitle =
+    title ||
+    (id
+      ? id
+          .replace(/_menu$/, '')
+          .replace(/[_-]/g, ' ')
+          .replace(/\b\w/g, (l) => l.toUpperCase())
+      : 'Options');
 
-  // --- Mobile Bottom Sheet Presentation ---
   if (isMobile) {
+    const maxSheetHeight = Math.max(200, Math.floor(vpBox.vh * 0.86));
     return ReactDOM.createPortal(
-      <div 
-        className="fixed inset-0 z-[9999] flex flex-col justify-end pointer-events-none select-none overscroll-contain"
+      <div
+        className="fixed z-[9999] flex flex-col justify-end pointer-events-none select-none overscroll-contain overflow-hidden"
+        style={{
+          top: vpBox.top,
+          left: vpBox.left,
+          width: vpBox.vw,
+          height: vpBox.vh,
+        }}
         role="dialog"
         aria-modal="true"
         data-modal-backdrop="true"
         aria-label={displayTitle}
       >
-        {/* Backdrop Overlay with Smooth Fade and Blur */}
-        <div 
+        <div
           className="fixed inset-0 bg-slate-950/45 dark:bg-black/65 backdrop-blur-[3px] pointer-events-auto transition-opacity"
           style={{
             opacity: isVisible ? 1 : 0,
-            transition: 'opacity 280ms cubic-bezier(0.16, 1, 0.3, 1)',
-            willChange: 'opacity'
+            transition: 'opacity 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+            willChange: 'opacity',
           }}
           onClick={(e) => {
             e.stopPropagation();
@@ -437,42 +492,40 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
           aria-hidden="true"
         />
 
-        {/* Bottom Sheet Drawer with Smooth Spring/Deceleration Slide-Up & Exit */}
-        <div 
+        <div
           ref={menuRef}
           data-smart-menu-id={id}
-          className="relative z-10 w-full max-h-[85dvh] flex flex-col bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md rounded-t-[24px] sm:rounded-t-[28px] shadow-[0_-12px_40px_rgba(0,0,0,0.25)] border-t border-slate-200/80 dark:border-slate-800/80 pointer-events-auto overflow-hidden"
+          className="relative z-10 w-full flex flex-col bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md rounded-t-[24px] sm:rounded-t-[28px] shadow-[0_-12px_40px_rgba(0,0,0,0.25)] border-t border-slate-200/80 dark:border-slate-800/80 pointer-events-auto overflow-hidden"
           style={{
-            transform: dragOffset !== 0 
-              ? `translate3d(0, ${dragOffset}px, 0)` 
-              : isVisible 
-                ? 'translate3d(0, 0, 0)' 
+            maxHeight: `${maxSheetHeight}px`,
+            transform:
+              dragOffset !== 0
+                ? `translate3d(0, ${dragOffset}px, 0)`
+                : isVisible
+                ? 'translate3d(0, 0, 0)'
                 : 'translate3d(0, 100%, 0)',
-            transition: dragOffset !== 0 
-              ? 'none' 
-              : 'transform 320ms cubic-bezier(0.16, 1, 0.3, 1)',
-            willChange: 'transform'
+            transition:
+              dragOffset !== 0 ? 'none' : 'transform 280ms cubic-bezier(0.16, 1, 0.3, 1)',
+            willChange: 'transform',
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Header Bar with Tactile Drag Handle & Quick Close */}
-          <div 
-            className="w-full pt-3 pb-2.5 px-5 flex flex-col items-center border-b border-slate-100 dark:border-slate-800/80 cursor-grab active:cursor-grabbing touch-none select-none"
+          <div
+            className="w-full pt-3 pb-2.5 px-5 flex flex-col items-center border-b border-slate-100 dark:border-slate-800/80 cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
           >
-            {/* Pill Grab Indicator */}
             <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 transition-colors hover:bg-slate-400 mb-2.5" />
-            
+
             <div className="w-full flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-800 dark:text-slate-100 tracking-tight">
+              <span className="text-sm font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate pr-2">
                 {displayTitle}
               </span>
               <button
                 type="button"
                 onClick={closeMenu}
-                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 transition-all active:scale-95"
+                className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 transition-all active:scale-95 shrink-0"
                 aria-label="Close"
               >
                 <X size={14} strokeWidth={2.5} />
@@ -480,10 +533,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
             </div>
           </div>
 
-          {/* Scrollable Content Container with Safe-Area Padding */}
-          <div 
-            className="flex-1 overflow-y-auto px-4 py-2.5 pb-[calc(env(safe-area-inset-bottom)+1rem)] overscroll-contain text-slate-900 dark:text-slate-100"
-          >
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-2.5 pb-[calc(env(safe-area-inset-bottom)+1rem)] overscroll-contain text-slate-900 dark:text-slate-100">
             {children}
           </div>
         </div>
@@ -492,39 +542,41 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
     );
   }
 
-  // --- Desktop Anchored Floating Popover ---
   if (!isOpen) return null;
 
+  const isPositioned = position !== null;
   const desktopStyle: React.CSSProperties = {
-      position: 'fixed',
-      width: typeof width === 'number' ? `${width}px` : width,
-      maxWidth: position?.maxWidth || `calc(100vw - 20px)`,
-      maxHeight: position?.maxHeight || '80vh',
-      overflowY: 'auto',
-      overflowX: 'auto',
-      zIndex: 9999,
-      top: position ? position.top : 0,
-      left: position ? position.left : 0,
-      opacity: position ? 1 : 0, 
-      pointerEvents: position ? 'auto' : 'none',
-      transition: 'opacity 0.15s ease-out'
+    position: 'fixed',
+    width: typeof width === 'number' ? `${width}px` : width,
+    maxWidth: position?.maxWidth || `calc(100vw - 20px)`,
+    maxHeight: position?.maxHeight || '80vh',
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    zIndex: 9999,
+    top: isPositioned ? position.top : -9999,
+    left: isPositioned ? position.left : -9999,
+    visibility: isPositioned ? 'visible' : 'hidden',
+    opacity: isPositioned ? 1 : 0,
+    transform: isPositioned ? 'scale(1)' : 'scale(0.97)',
+    transformOrigin: position?.placement === 'top' ? 'bottom center' : 'top center',
+    pointerEvents: isPositioned ? 'auto' : 'none',
+    transition: isPositioned
+      ? 'opacity 110ms ease-out, transform 130ms cubic-bezier(0.16, 1, 0.3, 1)'
+      : 'none',
   };
 
   return ReactDOM.createPortal(
-    <div 
-        ref={menuRef}
-        role="menu"
-        data-smart-menu-id={id}
-        aria-label={displayTitle}
-        className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 flex flex-col py-1.5 animate-in fade-in zoom-in-95 duration-100 dark:text-slate-200 overscroll-contain"
-        style={desktopStyle}
-        onClick={(e) => e.stopPropagation()}
+    <div
+      ref={menuRef}
+      role="menu"
+      data-smart-menu-id={id}
+      aria-label={displayTitle}
+      className="bg-white dark:bg-[#1e293b] rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 flex flex-col py-1.5 dark:text-slate-200 overscroll-contain"
+      style={desktopStyle}
+      onClick={(e) => e.stopPropagation()}
     >
-        {children}
+      {children}
     </div>,
     document.body
   );
 };
-
-
-

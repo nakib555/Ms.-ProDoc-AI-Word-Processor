@@ -12,6 +12,8 @@ import { WorkspaceTray } from './trays/WorkspaceTray';
 import { TableStudioTray } from './trays/TableStudioTray';
 import { EquationStudioTray } from './trays/EquationStudioTray';
 import { HeaderFooterTray } from './trays/HeaderFooterTray';
+import { SmartArtDesignTab } from '../ribbon/tabs/InsertTab/illustrations/SmartArtDesignTab';
+import { ShapeFormatTab } from '../ribbon/tabs/InsertTab/illustrations/ShapeFormatTab';
 
 interface StudioCommandBarProps {
   activeTab: StudioTab | null;
@@ -59,6 +61,18 @@ export const StudioCommandBar: React.FC<StudioCommandBarProps> = ({
         return <TableStudioTray />;
       case StudioTab.EQUATION:
         return <EquationStudioTray />;
+      case StudioTab.SMARTART_DESIGN:
+        return (
+          <div className="w-full overflow-x-auto no-scrollbar px-2">
+            <SmartArtDesignTab />
+          </div>
+        );
+      case StudioTab.SHAPE_FORMAT:
+        return (
+          <div className="w-full overflow-x-auto no-scrollbar px-2">
+            <ShapeFormatTab />
+          </div>
+        );
       case StudioTab.HEADER_FOOTER:
         return <HeaderFooterTray />;
       default:

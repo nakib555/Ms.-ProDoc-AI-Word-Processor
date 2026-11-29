@@ -24,7 +24,10 @@ export class BlockNormalizer {
       container.children.length === 1 &&
       container.firstElementChild?.tagName === 'DIV' &&
       container.firstElementChild.children.length > 0 &&
-      !container.firstElementChild.classList.contains('prodoc-page-break')
+      !container.firstElementChild.classList.contains('prodoc-page-break') &&
+      !container.firstElementChild.classList.contains('prodoc-smartart') &&
+      !container.firstElementChild.classList.contains('prodoc-chart') &&
+      !container.firstElementChild.classList.contains('prodoc-shape')
     ) {
       const wrapper = container.firstElementChild as HTMLElement;
       const dirAttr = wrapper.getAttribute('dir');

@@ -7,6 +7,8 @@ import { TableDesignTab } from './ribbon/tabs/InsertTab/tables/tabledesign_subTa
 import { TableLayoutTab } from './ribbon/tabs/InsertTab/tables/tablelayout_subTab/tablelayout';
 import { EquationTab } from './ribbon/tabs/InsertTab/symbols/equation_subTab/EquationTab';
 import { HeaderFooterTab } from './ribbon/tabs/HeaderFooterTab/HeaderFooterTab';
+import { SmartArtDesignTab } from './ribbon/tabs/InsertTab/illustrations/SmartArtDesignTab';
+import { ShapeFormatTab } from './ribbon/tabs/InsertTab/illustrations/ShapeFormatTab';
 import { isAnyModalOpen, isEventInsideModal } from '../utils/modalScroll';
 import { getDeviceType } from '../hooks/useResponsive';
 import { resolveDeviceSizing } from '../config/deviceSizing';
@@ -140,6 +142,8 @@ export const Ribbon: React.FC<RibbonProps> = ({
             case RibbonTab.TABLE_DESIGN: return <TableDesignTab />;
             case RibbonTab.TABLE_LAYOUT: return <TableLayoutTab />;
             case RibbonTab.EQUATION: return <EquationTab />;
+            case RibbonTab.SMARTART_DESIGN: return <SmartArtDesignTab />;
+            case RibbonTab.SHAPE_FORMAT: return <ShapeFormatTab />;
             case RibbonTab.HEADER_FOOTER: return <HeaderFooterTab />;
             default: return activeTab ? <HomeTab /> : null;
           }

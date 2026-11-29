@@ -41,6 +41,8 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
     calibrationScale,
     formatPainterStyles,
     applyFormatPainterToSelection,
+    selectSmartArtElement,
+    openSmartArtDialog,
   } = useEditor();
   const { isGestureLocked } = useGestureContext();
 
@@ -205,13 +207,15 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
       const element = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
       if (!element) return;
       
-      if (element.closest('table')) {
+      if (element.closest('.prodoc-smartart')) {
+          setActiveElementType('smartart');
+      } else if (element.closest('table')) {
           setActiveElementType('table');
       } else if (element.tagName === 'IMG' || element.closest('img')) {
           setActiveElementType('image');
       } else if (element.closest('.equation-wrapper') || element.closest('math-field') || element.closest('.math-inline') || element.closest('.math-display')) {
           setActiveElementType('equation');
-      } else {
+      } else if (!editorRef.current.querySelector('.prodoc-smartart[data-selected="true"]')) {
           setActiveElementType('text');
       }
     };
@@ -324,6 +328,24 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
             onMouseUp={() => {
               if (formatPainterStyles) {
                 applyFormatPainterToSelection();
+              }
+            }}
+            onClick={(e) => {
+              const smartArtEl = (e.target as HTMLElement).closest('.prodoc-smartart') as HTMLElement | null;
+              if (smartArtEl) {
+                selectSmartArtElement?.(smartArtEl);
+                e.stopPropagation();
+              } else {
+                selectSmartArtElement?.(null);
+              }
+            }}
+            onDoubleClick={(e) => {
+              const smartArtEl = (e.target as HTMLElement).closest('.prodoc-smartart') as HTMLElement | null;
+              if (smartArtEl) {
+                e.preventDefault();
+                e.stopPropagation();
+                selectSmartArtElement?.(smartArtEl);
+                openSmartArtDialog?.('edit');
               }
             }}
             className={`bg-white dark:bg-slate-800 shadow-xl outline-none p-4 xs:p-6 sm:p-8 lg:p-12 min-h-screen prose dark:prose-invert ${showFormattingMarks ? 'show-formatting-marks' : ''} ${isGestureLocked ? 'pointer-events-none select-none' : ''} ${formatPainterStyles ? 'cursor-crosshair' : ''}`}

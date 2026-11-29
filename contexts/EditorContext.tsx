@@ -30,6 +30,19 @@ import { FootnoteReferenceExtension } from '../components/editor/extensions/Foot
 import { EndnoteReferenceExtension } from '../components/editor/extensions/EndnoteReferenceExtension';
 import { createWordTableHTML, focusInsertedTableFirstCell } from '../utils/tableUtils';
 import {
+  SmartArtConfig,
+  createSmartArtHTML,
+  parseSmartArtFromElement,
+  updateSmartArtElement,
+  convertSmartArtToTextHTML,
+  convertSmartArtToShapesHTML,
+} from '../utils/smartArtEngine';
+import {
+  ShapeInstanceConfig,
+  parseShapeFromElement,
+  updateShapeElement,
+} from '../utils/shapeEngine';
+import {
   DocumentHistoryEngine,
   DocumentSnapshot,
   HistoryEntry,
@@ -567,6 +580,23 @@ export interface EditorContextType {
   loadDocument: (name: string) => void;
   pasteProgress: { active: boolean; totalChunks: number; currentChunk: number; percentage: number } | null;
   setPasteProgress: React.Dispatch<React.SetStateAction<{ active: boolean; totalChunks: number; currentChunk: number; percentage: number } | null>>;
+
+  // SmartArt
+  activeSmartArt: SmartArtConfig | null;
+  showSmartArtDialog: boolean;
+  smartArtDialogMode: 'create' | 'edit';
+  openSmartArtDialog: (mode?: 'create' | 'edit') => void;
+  closeSmartArtDialog: () => void;
+  selectSmartArtElement: (el: HTMLElement | null) => void;
+  applySmartArtConfig: (nextConfig: SmartArtConfig, mode?: 'update' | 'insert') => void;
+  convertActiveSmartArt: (target: 'text' | 'shapes') => void;
+
+  // Shapes (MS Word Shape Format)
+  activeShape: ShapeInstanceConfig | null;
+  selectShapeElement: (el: HTMLElement | null) => void;
+  updateActiveShape: (updater: Partial<ShapeInstanceConfig> | ((prev: ShapeInstanceConfig) => ShapeInstanceConfig)) => void;
+  focusActiveShapeText: () => void;
+  deleteActiveShape: () => void;
 }
 
 export const EditorContext = createContext<EditorContextType | undefined>(undefined);
@@ -1806,6 +1836,207 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [setContent, setPageConfig, setDocumentTitle]);
 
+  const [activeSmartArt, setActiveSmartArt] = useState<SmartArtConfig | null>(null);
+  const activeSmartArtElementRef = useRef<HTMLElement | null>(null);
+  const [showSmartArtDialog, setShowSmartArtDialog] = useState(false);
+  const [smartArtDialogMode, setSmartArtDialogMode] = useState<'create' | 'edit'>('create');
+
+  const selectSmartArtElement = useCallback((el: HTMLElement | null) => {
+    document.querySelectorAll('.prodoc-smartart[data-selected="true"]').forEach((node) => {
+      if (node !== el) node.removeAttribute('data-selected');
+    });
+
+    if (!el) {
+      activeSmartArtElementRef.current = null;
+      setActiveSmartArt(null);
+      return;
+    }
+
+    const host = el.closest('.prodoc-smartart') as HTMLElement | null;
+    if (!host) {
+      activeSmartArtElementRef.current = null;
+      setActiveSmartArt(null);
+      return;
+    }
+
+    const parsed = parseSmartArtFromElement(host);
+    if (!parsed) return;
+    host.setAttribute('data-selected', 'true');
+    activeSmartArtElementRef.current = host;
+    setActiveSmartArt(parsed);
+    setActiveElementType('smartart');
+  }, []);
+
+  const openSmartArtDialog = useCallback((mode: 'create' | 'edit' = 'create') => {
+    if (mode === 'edit' && !activeSmartArt && activeSmartArtElementRef.current) {
+      const parsed = parseSmartArtFromElement(activeSmartArtElementRef.current);
+      if (parsed) setActiveSmartArt(parsed);
+    }
+    setSmartArtDialogMode(mode);
+    setShowSmartArtDialog(true);
+  }, [activeSmartArt]);
+
+  const closeSmartArtDialog = useCallback(() => {
+    setShowSmartArtDialog(false);
+  }, []);
+
+  const applySmartArtConfig = useCallback((nextConfig: SmartArtConfig, mode?: 'update' | 'insert') => {
+    const targetMode = mode ?? (activeSmartArtElementRef.current && activeSmartArt?.id === nextConfig.id ? 'update' : 'insert');
+    if (targetMode === 'update') {
+      let host = activeSmartArtElementRef.current;
+      if (!host || !host.isConnected) {
+        host = document.querySelector<HTMLElement>(`.prodoc-smartart[data-smartart-id="${nextConfig.id}"]`);
+        activeSmartArtElementRef.current = host;
+      }
+      if (host && host.isConnected) {
+        updateSmartArtElement(host, nextConfig);
+        host.setAttribute('data-selected', 'true');
+        setActiveSmartArt(nextConfig);
+        setActiveElementType('smartart');
+        const editorHost = host.closest('.prodoc-editor') as HTMLElement | null;
+        if (editorHost) {
+          editorHost.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        return;
+      }
+    }
+
+    // Insert new SmartArt at current editor caret or active editorRef
+    const html = createSmartArtHTML(nextConfig);
+    executeCommand('insertHTML', html);
+    setActiveSmartArt(nextConfig);
+    setActiveElementType('smartart');
+    requestAnimationFrame(() => {
+      const inserted = document.querySelector<HTMLElement>(`.prodoc-smartart[data-smartart-id="${nextConfig.id}"]`);
+      if (inserted) {
+        selectSmartArtElement(inserted);
+      }
+    });
+  }, [activeSmartArt?.id, executeCommand, selectSmartArtElement]);
+
+  const convertActiveSmartArt = useCallback((target: 'text' | 'shapes') => {
+    const config = activeSmartArt || parseSmartArtFromElement(activeSmartArtElementRef.current);
+    let host = activeSmartArtElementRef.current;
+    if ((!host || !host.isConnected) && config) {
+      host = document.querySelector<HTMLElement>(`.prodoc-smartart[data-smartart-id="${config.id}"]`);
+    }
+    if (!config || !host || !host.isConnected) return;
+
+    const replacementHtml = target === 'text' ? convertSmartArtToTextHTML(config) : convertSmartArtToShapesHTML(config);
+    const editorHost = host.closest('.prodoc-editor') as HTMLElement | null;
+    const temp = document.createElement('div');
+    temp.innerHTML = replacementHtml;
+    const frag = document.createDocumentFragment();
+    while (temp.firstChild) frag.appendChild(temp.firstChild);
+    host.replaceWith(frag);
+    activeSmartArtElementRef.current = null;
+    setActiveSmartArt(null);
+    setActiveElementType('text');
+    if (editorHost) {
+      editorHost.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    showToast(target === 'text' ? 'Converted SmartArt to bulleted outline.' : 'Converted SmartArt to standalone vector shapes.', 'success');
+  }, [activeSmartArt, showToast]);
+
+  const [activeShape, setActiveShape] = useState<ShapeInstanceConfig | null>(null);
+  const activeShapeElementRef = useRef<HTMLElement | null>(null);
+
+  const selectShapeElement = useCallback((el: HTMLElement | null) => {
+    document.querySelectorAll('.prodoc-shape[data-selected="true"]').forEach((node) => {
+      if (node !== el) node.removeAttribute('data-selected');
+    });
+
+    if (!el) {
+      activeShapeElementRef.current = null;
+      setActiveShape(null);
+      return;
+    }
+
+    const host = el.closest('.prodoc-shape') as HTMLElement | null;
+    if (!host) {
+      activeShapeElementRef.current = null;
+      setActiveShape(null);
+      return;
+    }
+
+    const parsed = parseShapeFromElement(host);
+    if (!parsed) return;
+    host.setAttribute('data-selected', 'true');
+    activeShapeElementRef.current = host;
+    setActiveShape(parsed);
+    setActiveElementType('shape');
+  }, []);
+
+  const updateActiveShape = useCallback(
+    (updater: Partial<ShapeInstanceConfig> | ((prev: ShapeInstanceConfig) => ShapeInstanceConfig)) => {
+      let host = activeShapeElementRef.current;
+      if (!host || !host.isConnected) {
+        host = document.querySelector<HTMLElement>('.prodoc-shape[data-selected="true"]');
+        activeShapeElementRef.current = host;
+      }
+      const current = activeShape || parseShapeFromElement(host);
+      if (!current || !host || !host.isConnected) return;
+
+      const nextConfig: ShapeInstanceConfig =
+        typeof updater === 'function' ? updater(current) : { ...current, ...updater };
+      updateShapeElement(host, nextConfig);
+      host.setAttribute('data-selected', 'true');
+      setActiveShape(nextConfig);
+      setActiveElementType('shape');
+
+      const editorHost = host.closest('.prodoc-editor') as HTMLElement | null;
+      if (editorHost) {
+        editorHost.dataset.commitImmediate = 'true';
+        editorHost.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    },
+    [activeShape]
+  );
+
+  const focusActiveShapeText = useCallback(() => {
+    let host = activeShapeElementRef.current;
+    if (!host || !host.isConnected) {
+      host = document.querySelector<HTMLElement>('.prodoc-shape[data-selected="true"]');
+      activeShapeElementRef.current = host;
+    }
+    if (!host || !host.isConnected) return;
+
+    const textTarget = host.classList.contains('prodoc-textbox')
+      ? host
+      : (host.querySelector('.prodoc-shape-text') as HTMLElement | null);
+    if (!textTarget) return;
+
+    host.setAttribute('data-editing-text', 'true');
+    textTarget.focus({ preventScroll: true });
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(textTarget);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    } catch {
+      // ignore selection edge errors
+    }
+  }, []);
+
+  const deleteActiveShape = useCallback(() => {
+    let host = activeShapeElementRef.current;
+    if (!host || !host.isConnected) {
+      host = document.querySelector<HTMLElement>('.prodoc-shape[data-selected="true"]');
+    }
+    if (!host || !host.isConnected) return;
+    const editorHost = host.closest('.prodoc-editor') as HTMLElement | null;
+    host.remove();
+    activeShapeElementRef.current = null;
+    setActiveShape(null);
+    setActiveElementType('text');
+    if (editorHost) {
+      editorHost.dataset.commitImmediate = 'true';
+      editorHost.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }, []);
+
   const contextValue = useMemo(() => ({
     editor,
     content: contentState,
@@ -1927,7 +2158,20 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showNotes,
     setShowNotes,
     pasteProgress,
-    setPasteProgress
+    setPasteProgress,
+    activeSmartArt,
+    showSmartArtDialog,
+    smartArtDialogMode,
+    openSmartArtDialog,
+    closeSmartArtDialog,
+    selectSmartArtElement,
+    applySmartArtConfig,
+    convertActiveSmartArt,
+    activeShape,
+    selectShapeElement,
+    updateActiveShape,
+    focusActiveShapeText,
+    deleteActiveShape,
   }), [
     editor,
     contentState,
@@ -2019,7 +2263,20 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     loadDocument,
     showNotes,
     setShowNotes,
-    pasteProgress
+    pasteProgress,
+    activeSmartArt,
+    showSmartArtDialog,
+    smartArtDialogMode,
+    openSmartArtDialog,
+    closeSmartArtDialog,
+    selectSmartArtElement,
+    applySmartArtConfig,
+    convertActiveSmartArt,
+    activeShape,
+    selectShapeElement,
+    updateActiveShape,
+    focusActiveShapeText,
+    deleteActiveShape,
   ]);
 
   return (

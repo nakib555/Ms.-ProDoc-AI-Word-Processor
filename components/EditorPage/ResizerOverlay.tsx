@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/immutability */
 import React, { useState, useEffect } from 'react';
+import { Trash2 } from 'lucide-react';
 
 interface ResizerOverlayProps {
   target: HTMLElement;
@@ -7,6 +8,7 @@ interface ResizerOverlayProps {
   scale: number;
   onUpdate: () => void;
   onClear: () => void;
+  onDelete?: () => void;
 }
 
 export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
@@ -14,6 +16,7 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
   container,
   scale,
   onUpdate,
+  onDelete,
 }) => {
   const [rect, setRect] = useState(target.getBoundingClientRect());
   const [isResizing, setIsResizing] = useState(false);
@@ -24,7 +27,7 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
       if (!parentEl) return;
       const containerRect = parentEl.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
-      
+
       setRect({
         top: (targetRect.top - containerRect.top) / scale,
         left: (targetRect.left - containerRect.left) / scale,
@@ -46,18 +49,19 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
     e.preventDefault();
     e.stopPropagation();
     setIsResizing(true);
-    
+
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
-    } catch (err) {
+    } catch {
       // ignore
     }
-    
+
     const startX = e.clientX;
     const startY = e.clientY;
-    const startWidth = target.clientWidth;
-    const startHeight = target.clientHeight;
-    const aspectRatio = startWidth / startHeight;
+    const boxRect = target.getBoundingClientRect();
+    const startWidth = target.clientWidth || boxRect.width / scale || 100;
+    const startHeight = target.clientHeight || boxRect.height / scale || 100;
+    const aspectRatio = Math.max(0.05, startWidth / Math.max(1, startHeight));
 
     const handlePointerMove = (ev: PointerEvent) => {
       const deltaX = (ev.clientX - startX) / scale;
@@ -71,7 +75,7 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
       if (direction.includes('s')) newHeight = startHeight + deltaY;
       if (direction.includes('n')) newHeight = startHeight - deltaY;
 
-      if (direction.length === 2) { 
+      if (direction.length === 2 && !ev.shiftKey) {
         if (Math.abs(deltaX) > Math.abs(deltaY)) {
           newHeight = newWidth / aspectRatio;
         } else {
@@ -79,11 +83,15 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
         }
       }
 
-      const finalWidth = Math.max(20, newWidth);
-      const finalHeight = Math.max(20, newHeight);
+      const maxAllowedWidth = Math.max(80, container.clientWidth || container.parentElement?.clientWidth || 720);
+      const finalWidth = Math.min(maxAllowedWidth, Math.max(20, newWidth));
+      const finalHeight =
+        direction.length === 2 && !ev.shiftKey
+          ? Math.max(20, finalWidth / aspectRatio)
+          : Math.max(20, newHeight);
 
-      target.style.width = `${finalWidth}px`;
-      target.style.height = `${finalHeight}px`;
+      target.style.width = `${Math.round(finalWidth)}px`;
+      target.style.height = `${Math.round(finalHeight)}px`;
       setRect((prev) => ({
         ...prev,
         width: finalWidth,
@@ -103,8 +111,8 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
   };
 
   return (
-    <div 
-      className="absolute border-2 border-blue-500 z-50 pointer-events-none"
+    <div
+      className="absolute border-2 border-blue-500 z-50 pointer-events-none rounded-[2px]"
       style={{
         top: rect.top,
         left: rect.left,
@@ -112,11 +120,28 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
         height: rect.height,
       }}
     >
+      {onDelete && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onDelete();
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+          title="Delete selected item"
+          aria-label="Delete selected item"
+          className="absolute -top-7 right-0 h-6 px-1.5 rounded bg-slate-900/90 hover:bg-rose-600 text-white text-[10px] font-medium flex items-center gap-1 shadow-sm pointer-events-auto transition-colors"
+        >
+          <Trash2 className="w-3 h-3" />
+          <span>Delete</span>
+        </button>
+      )}
       {['nw', 'ne', 'sw', 'se'].map((dir) => (
-        <div 
+        <div
           key={dir}
           onPointerDown={(e) => handlePointerDown(e, dir)}
-          className="absolute w-4 h-4 bg-white border-2 border-blue-600 rounded-full pointer-events-auto"
+          className="absolute w-4 h-4 bg-white border-2 border-blue-600 rounded-full pointer-events-auto shadow-sm"
           style={{
             top: dir.includes('n') ? -8 : 'auto',
             bottom: dir.includes('s') ? -8 : 'auto',

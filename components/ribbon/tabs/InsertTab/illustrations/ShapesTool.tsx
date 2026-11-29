@@ -1,152 +1,205 @@
-
-import React, { useCallback } from 'react';
-import { Shapes } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Shapes, Search } from 'lucide-react';
 import { useEditor } from '@/contexts/EditorContext';
 import { useInsertTab } from '@/components/ribbon/tabs/InsertTab/InsertTabContext';
 import { DropdownButton } from '@/components/ribbon/tabs/InsertTab/common/InsertTools';
 import { MenuPortal } from '@/components/ribbon/common/MenuPortal';
+import {
+  SHAPE_CATEGORIES,
+  SHAPE_COLOR_SWATCHES,
+  ShapeDef,
+  ShapeFillMode,
+  ShapeSizePreset,
+  ShapeStyleOptions,
+  renderShapeHTML,
+} from '@/utils/shapeEngine';
 
-import { LineShapes } from './Shapes/lines';
-import { RectangleShapes } from './Shapes/rectangles';
-import { BasicShapes } from './Shapes/basicShapes';
-import { BlockArrowShapes } from './Shapes/blockArrows';
-import { EquationShapes } from './Shapes/equationShapes';
-import { FlowchartShapes } from './Shapes/flowchart';
-import { StarsAndBannersShapes } from './Shapes/starsAndBanners';
+export type { ShapeDef, ShapeFillMode, ShapeSizePreset, ShapeStyleOptions };
 
-export interface ShapeDef {
-    id: string;
-    title: string;
-    path: string;
-}
+export const getShapeHtml = (shape: ShapeDef, options: ShapeStyleOptions = {}) =>
+  renderShapeHTML(shape, options);
 
-// Helper to generate SVG for specific shapes to ensure they are "thin" single lines/strokes
-export const getShapeHtml = (shape: ShapeDef) => {
-    const commonStyle = "display: inline-block; margin: 10px; vertical-align: middle;";
-    const stroke = "#1e293b"; // Slate-800
-    const strokeWidth = "2"; // Matched to Lucide default stroke width
-    
-    // For complex shapes that fallback to path, we use stroke-width scaled for the 2048 viewBox
-    // 64px render size / 2048 units = 1/32 scale. 2px target / (1/32) = 64 units.
-    const complexStrokeWidth = "64"; 
-
-    switch (shape.id) {
-        // --- Lines ---
-        case 'StraightConnector': // Line
-            return `<svg width="100" height="100" viewBox="0 0 100 100" style="${commonStyle}">
-                <line x1="10" y1="90" x2="90" y2="10" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" />
-            </svg>&nbsp;`;
-            
-        case 'StraightConnectorArrow': // Arrow
-            return `<svg width="100" height="100" viewBox="0 0 100 100" style="${commonStyle}">
-                <defs>
-                    <marker id="head-${shape.id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                        <path d="M 0 0 L 10 5 L 0 10 z" fill="${stroke}" />
-                    </marker>
-                </defs>
-                <line x1="10" y1="90" x2="85" y2="15" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" marker-end="url(#head-${shape.id})" />
-            </svg>&nbsp;`;
-
-        case 'StraightConnectorTwoArrow': // Double Arrow
-             return `<svg width="100" height="100" viewBox="0 0 100 100" style="${commonStyle}">
-                <defs>
-                    <marker id="head-start-${shape.id}" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                        <path d="M 10 0 L 0 5 L 10 10 z" fill="${stroke}" />
-                    </marker>
-                    <marker id="head-end-${shape.id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                        <path d="M 0 0 L 10 5 L 0 10 z" fill="${stroke}" />
-                    </marker>
-                </defs>
-                <line x1="15" y1="85" x2="85" y2="15" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" marker-start="url(#head-start-${shape.id})" marker-end="url(#head-end-${shape.id})" />
-            </svg>&nbsp;`;
-
-        // --- Basic Geometry (Outlined) ---
-        case 'Rectangle':
-            return `<div style="${commonStyle} width: 100px; height: 60px; border: 2px solid ${stroke}; background: transparent;"></div>`;
-            
-        case 'RoundedRectangle':
-            return `<div style="${commonStyle} width: 100px; height: 60px; border: 2px solid ${stroke}; background: transparent; border-radius: 12px;"></div>`;
-            
-        case 'Ellipse': // Oval
-            return `<div style="${commonStyle} width: 80px; height: 80px; border: 2px solid ${stroke}; background: transparent; border-radius: 50%;"></div>`;
-            
-        case 'TextBox':
-             return `<div style="${commonStyle} width: 120px; height: 60px; border: 2px solid #94a3b8; background: white; padding: 8px; font-size: 12px; color: #475569;">Text Box</div>`;
-
-        case 'Triangle': // Isosceles
-             return `<svg width="100" height="100" viewBox="0 0 100 100" style="${commonStyle} overflow: visible;">
-                <polygon points="50,5 95,95 5,95" stroke="${stroke}" fill="transparent" stroke-width="${strokeWidth}" stroke-linejoin="round"/>
-             </svg>&nbsp;`;
-
-        case 'RightTriangle': 
-             return `<svg width="100" height="100" viewBox="0 0 100 100" style="${commonStyle} overflow: visible;">
-                <polygon points="5,5 5,95 95,95" stroke="${stroke}" fill="transparent" stroke-width="${strokeWidth}" stroke-linejoin="round"/>
-             </svg>&nbsp;`;
-
-        // --- Fallback for Complex Shapes ---
-        default:
-            return `<svg width="64" height="64" viewBox="0 0 2048 2048" fill="transparent" stroke="${stroke}" stroke-width="${complexStrokeWidth}" style="display: inline-block; margin: 5px; vertical-align: middle;">
-                <path d="${shape.path}" />
-            </svg>&nbsp;`;
-    }
-};
-
-const ShapeItem: React.FC<{ 
-    onClick: () => void; 
-    path: string; 
-    title: string; 
-}> = React.memo(({ onClick, path, title }) => (
-    <button 
-        type="button"
-        onClick={onClick}
-        onMouseDown={(e) => e.preventDefault()}
-        className="w-8 h-8 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md border border-transparent hover:border-slate-300 dark:hover:border-slate-600 transition-all text-slate-700 dark:text-slate-300 p-1"
-        title={title}
+const ShapeItem: React.FC<{
+  onClick: () => void;
+  path: string;
+  title: string;
+  accentColor?: string;
+}> = React.memo(({ onClick, path, title, accentColor }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    onMouseDown={(e) => e.preventDefault()}
+    className="w-8 h-8 flex items-center justify-center hover:bg-indigo-50 dark:hover:bg-slate-700 rounded-md border border-transparent hover:border-indigo-300 dark:hover:border-slate-500 transition-all text-slate-700 dark:text-slate-200 p-1"
+    style={accentColor && accentColor !== 'currentColor' ? { color: accentColor } : undefined}
+    title={title}
+    aria-label={title}
+  >
+    <svg
+      width="100%"
+      height="100%"
+      viewBox="0 0 2048 2048"
+      fill="currentColor"
+      fillRule="evenodd"
+      stroke="none"
+      className="pointer-events-none"
     >
-        <svg 
-            width="100%" 
-            height="100%" 
-            viewBox="0 0 2048 2048" 
-            fill="none" 
-            stroke="currentColor"
-            strokeWidth="120" 
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="pointer-events-none"
-        >
-            <path d={path} />
-        </svg>
-    </button>
+      <path d={path} />
+    </svg>
+  </button>
 ));
 
-const ShapeCategory: React.FC<{ title: string; shapes: Array<ShapeDef>; onInsert: (shape: ShapeDef) => void }> = React.memo(({ title, shapes, onInsert }) => (
-    <div className="mb-3 px-2">
-        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">{title}</div>
-        <div className="grid grid-cols-8 gap-1">
-            {shapes.map(shape => (
-                <ShapeItem 
-                    key={shape.id} 
-                    title={shape.title} 
-                    path={shape.path} 
-                    onClick={() => onInsert(shape)} 
-                />
-            ))}
-        </div>
+const ShapeCategory: React.FC<{
+  title: string;
+  shapes: Array<ShapeDef>;
+  accentColor: string;
+  onInsert: (shape: ShapeDef) => void;
+}> = React.memo(({ title, shapes, accentColor, onInsert }) => {
+  if (shapes.length === 0) return null;
+  return (
+    <div className="mb-3 px-1">
+      <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+        {title}
+      </div>
+      <div className="grid grid-cols-6 sm:grid-cols-8 gap-1">
+        {shapes.map((shape) => (
+          <ShapeItem
+            key={shape.id}
+            title={shape.title}
+            path={shape.path}
+            accentColor={accentColor}
+            onClick={() => onInsert(shape)}
+          />
+        ))}
+      </div>
     </div>
-));
+  );
+});
 
-export const ShapesMenu = React.memo<{ onInsert: (shape: ShapeDef) => void }>(({ onInsert }) => {
-    return (
-        <div className="p-3 max-h-[60vh] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 select-none" onScroll={(e) => e.stopPropagation()}>
-            <ShapeCategory title="Lines" shapes={LineShapes} onInsert={onInsert} />
-            <ShapeCategory title="Rectangles" shapes={RectangleShapes} onInsert={onInsert} />
-            <ShapeCategory title="Basic Shapes" shapes={BasicShapes} onInsert={onInsert} />
-            <ShapeCategory title="Block Arrows" shapes={BlockArrowShapes} onInsert={onInsert} />
-            <ShapeCategory title="Equation Shapes" shapes={EquationShapes} onInsert={onInsert} />
-            <ShapeCategory title="Flowchart" shapes={FlowchartShapes} onInsert={onInsert} />
-            <ShapeCategory title="Stars and Banners" shapes={StarsAndBannersShapes} onInsert={onInsert} />
+export const ShapesMenu = React.memo<{
+  onInsert: (shape: ShapeDef, options?: ShapeStyleOptions) => void;
+}>(({ onInsert }) => {
+  const [query, setQuery] = useState('');
+  const [color, setColor] = useState<string>('currentColor');
+  const [fillMode, setFillMode] = useState<ShapeFillMode>('tinted');
+  const [size, setSize] = useState<ShapeSizePreset>('md');
+
+  const filteredCategories = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return SHAPE_CATEGORIES;
+    return SHAPE_CATEGORIES.map((cat) => ({
+      ...cat,
+      shapes: cat.shapes.filter(
+        (s) => s.title.toLowerCase().includes(q) || s.id.toLowerCase().includes(q)
+      ),
+    })).filter((cat) => cat.shapes.length > 0);
+  }, [query]);
+
+  const handleSelectShape = useCallback(
+    (shape: ShapeDef) => {
+      onInsert(shape, { color, fillMode, size });
+    },
+    [onInsert, color, fillMode, size]
+  );
+
+  return (
+    <div className="flex flex-col max-h-[68vh] select-none">
+      <div className="p-2.5 border-b border-slate-200 dark:border-slate-700 space-y-2 shrink-0 bg-slate-50/70 dark:bg-slate-800/60">
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter shapes (arrow, star, box...)"
+            aria-label="Filter shapes"
+            className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500"
+          />
         </div>
-    );
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1" role="group" aria-label="Shape fill style">
+            {([
+              { id: 'outline', label: 'Outline' },
+              { id: 'tinted', label: 'Soft' },
+              { id: 'solid', label: 'Solid' },
+            ] as const).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setFillMode(m.id)}
+                onMouseDown={(e) => e.preventDefault()}
+                className={`px-2 py-0.5 text-[10px] font-medium rounded border transition-colors ${
+                  fillMode === m.id
+                    ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1" role="group" aria-label="Shape color">
+            {SHAPE_COLOR_SWATCHES.slice(0, 6).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                title={c.label}
+                aria-label={c.label}
+                onClick={() => setColor(c.value)}
+                onMouseDown={(e) => e.preventDefault()}
+                className={`w-4 h-4 rounded-full border transition-transform ${
+                  color === c.value
+                    ? 'ring-2 ring-indigo-500 ring-offset-1 border-white scale-110'
+                    : 'border-slate-300 dark:border-slate-600'
+                }`}
+                style={{ backgroundColor: c.swatch }}
+              />
+            ))}
+          </div>
+
+          <div className="flex items-center gap-0.5" role="group" aria-label="Shape size">
+            {(['sm', 'md', 'lg'] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSize(s)}
+                onMouseDown={(e) => e.preventDefault()}
+                className={`px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded border ${
+                  size === s
+                    ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div
+        className="p-2.5 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-700"
+        onScroll={(e) => e.stopPropagation()}
+      >
+        {filteredCategories.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-400">
+            No shapes matching &ldquo;{query}&rdquo;
+          </div>
+        ) : (
+          filteredCategories.map((cat) => (
+            <ShapeCategory
+              key={cat.title}
+              title={cat.title}
+              shapes={cat.shapes}
+              accentColor={color}
+              onInsert={handleSelectShape}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
 });
 
 export const ShapesTool: React.FC = () => {
@@ -154,24 +207,35 @@ export const ShapesTool: React.FC = () => {
   const { activeMenu, menuPos, triggerElement, closeMenu } = useInsertTab();
   const menuId = 'shapes_menu';
 
-  const insertShape = useCallback((shape: ShapeDef) => {
-      const html = getShapeHtml(shape);
+  const insertShape = useCallback(
+    (shape: ShapeDef, options?: ShapeStyleOptions) => {
+      const html = getShapeHtml(shape, options);
       executeCommand('insertHTML', html);
       closeMenu();
-  }, [executeCommand, closeMenu]);
+    },
+    [executeCommand, closeMenu]
+  );
 
   return (
     <>
-        <DropdownButton 
-            id={menuId} 
-            icon={Shapes} 
-            label="Shapes" 
-            variant="small"
-            iconClassName="text-blue-500"
-        />
-        <MenuPortal id={menuId} activeMenu={activeMenu} triggerElement={triggerElement} menuPos={menuPos} closeMenu={closeMenu} width={340}>
-            <ShapesMenu onInsert={insertShape} />
-        </MenuPortal>
+      <DropdownButton
+        id={menuId}
+        icon={Shapes}
+        label="Shapes"
+        variant="small"
+        iconClassName="text-blue-500"
+      />
+      <MenuPortal
+        id={menuId}
+        activeMenu={activeMenu}
+        triggerElement={triggerElement}
+        menuPos={menuPos}
+        closeMenu={closeMenu}
+        width={340}
+        title="Insert Shapes"
+      >
+        <ShapesMenu onInsert={insertShape} />
+      </MenuPortal>
     </>
   );
 };

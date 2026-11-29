@@ -32,6 +32,8 @@ export enum StudioTab {
   TABLE_DESIGN = 'Table Studio',
   TABLE_LAYOUT = 'Table Layout',
   EQUATION = 'Equation Studio',
+  SMARTART_DESIGN = 'SmartArt Design',
+  SHAPE_FORMAT = 'Shape Format',
   HEADER_FOOTER = 'Header & Footer',
 }
 
@@ -220,5 +222,5 @@ export interface DocumentEndnote {
   content: string; // HTML content
 }
 
-export type ActiveElementType = 'text' | 'table' | 'image' | 'equation' | 'header' | 'footer' | 'none';
+export type ActiveElementType = 'text' | 'table' | 'image' | 'equation' | 'smartart' | 'shape' | 'header' | 'footer' | 'none';
 export type EditingArea = 'body' | 'header' | 'footer';

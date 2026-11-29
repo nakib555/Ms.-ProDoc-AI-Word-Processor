@@ -93,6 +93,12 @@ export interface UnknownBlockElement {
   children: (TextRun | EquationElement | ImageElement)[];
 }
 
+export interface RawHtmlBlockElement {
+  id?: string;
+  type: 'rawHtml';
+  html: string;
+}
+
 export type SectionElement = 
   | ParagraphElement 
   | HeadingElement 
@@ -100,6 +106,7 @@ export type SectionElement =
   | ImageElement 
   | EquationElement 
   | PageBreakElement
+  | RawHtmlBlockElement
   | UnknownBlockElement;
 
 export interface TableCellElement {
@@ -855,6 +862,19 @@ function parseBlockElement(el: HTMLElement): SectionElement | null {
     return { type: 'pageBreak' };
   }
 
+  // 1b. Preserved rich SVG blocks (SmartArt, Charts, Vector Shapes)
+  if (
+    el.classList.contains('prodoc-smartart') ||
+    el.classList.contains('prodoc-chart') ||
+    el.classList.contains('prodoc-shape')
+  ) {
+    return {
+      type: 'rawHtml',
+      id: el.getAttribute('data-smartart-id') || el.getAttribute('data-id') || undefined,
+      html: el.outerHTML,
+    };
+  }
+
   // 2. Headings
   if (['H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(tagName)) {
     const level = parseInt(tagName.substring(1));
@@ -1176,6 +1196,10 @@ function renderSectionElement(el: SectionElement): string {
 
     case 'pageBreak': {
       return `<div class="prodoc-page-break" data-type="page-break" style="page-break-after: always;"><hr></div><p><br></p>`;
+    }
+
+    case 'rawHtml': {
+      return el.html;
     }
 
     default:

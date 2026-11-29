@@ -42,7 +42,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
   const mobileToolsBtnRef = useRef<HTMLButtonElement>(null);
   const mobileToolsMenuRef = useRef<HTMLDivElement>(null);
   const [showMobileTools, setShowMobileTools] = useState(false);
-  const [mobileToolsCoords, setMobileToolsCoords] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  const [mobileToolsCoords, setMobileToolsCoords] = useState<{ top: number; left: number; maxHeight: string; maxWidth: string } | null>(null);
   const [showJumpDialog, setShowJumpDialog] = useState(false);
   const [jumpPageInput, setJumpPageInput] = useState('');
 
@@ -105,15 +105,19 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
   const updateMobileToolsCoords = useCallback(() => {
     if (!mobileToolsBtnRef.current) return;
     const rect = mobileToolsBtnRef.current.getBoundingClientRect();
-    setMobileToolsCoords(
-      computeAnchoredPopover(rect, mobileToolsMenuRef.current, {
-        preferredSide: position === 'top' || rect.top < 80 ? 'bottom' : 'top',
-        align: 'end',
-        margin: 8,
-        offset: 8,
-        maxWidthPadding: 16,
-      })
-    );
+    const pos = computeAnchoredPopover(rect, mobileToolsMenuRef.current, {
+      preferredSide: position === 'top' || rect.top < 80 ? 'bottom' : 'top',
+      align: 'right',
+      margin: 8,
+      gap: 8,
+      maxWidthPadding: 16,
+    });
+    setMobileToolsCoords({
+      top: pos.top,
+      left: pos.left,
+      maxHeight: pos.maxHeight,
+      maxWidth: pos.maxWidth,
+    });
   }, [position]);
 
   useLayoutEffect(() => {
@@ -133,6 +137,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
     if (!showMobileTools) return;
     announceSmartMenuOpen('statusbar-mobile-tools', mobileToolsBtnRef.current);
     const unsub = subscribeSmartMenuOpen('statusbar-mobile-tools', () => setShowMobileTools(false), true);
+    let lastInnerWidth = window.innerWidth;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setShowMobileTools(false);
     };
@@ -143,19 +148,32 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
       if (mobileToolsMenuRef.current?.contains(target)) return;
       setShowMobileTools(false);
     };
-    const handleViewportChange = () => setShowMobileTools(false);
+    const handleWindowResize = () => {
+      if (Math.abs(window.innerWidth - lastInnerWidth) >= 2) {
+        lastInnerWidth = window.innerWidth;
+        setShowMobileTools(false);
+      } else {
+        requestAnimationFrame(updateMobileToolsCoords);
+      }
+    };
+    const handleScroll = (e: Event) => {
+      if (mobileToolsMenuRef.current?.contains(e.target as Node)) return;
+      requestAnimationFrame(updateMobileToolsCoords);
+    };
     document.addEventListener('keydown', handleKey);
     document.addEventListener('pointerdown', handleOutsidePointerDown);
-    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('resize', handleWindowResize);
     window.visualViewport?.addEventListener('resize', updateMobileToolsCoords);
-    window.addEventListener('scroll', handleViewportChange, true);
+    window.visualViewport?.addEventListener('scroll', updateMobileToolsCoords);
+    window.addEventListener('scroll', handleScroll, true);
     return () => {
       unsub();
       document.removeEventListener('keydown', handleKey);
       document.removeEventListener('pointerdown', handleOutsidePointerDown);
-      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('resize', handleWindowResize);
       window.visualViewport?.removeEventListener('resize', updateMobileToolsCoords);
-      window.removeEventListener('scroll', handleViewportChange, true);
+      window.visualViewport?.removeEventListener('scroll', updateMobileToolsCoords);
+      window.removeEventListener('scroll', handleScroll, true);
     };
   }, [showMobileTools, updateMobileToolsCoords]);
 
@@ -171,7 +189,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
     <>
         <div 
           onMouseDown={handleMouseDown}
-          className={`bg-[#f1f5f9] dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 flex items-center justify-between select-none z-30 no-print flex-shrink-0 transition-colors duration-300 box-content ${
+          className={`w-full max-w-full box-border overflow-x-auto no-scrollbar bg-[#f1f5f9] dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 flex items-center justify-between select-none z-30 no-print flex-shrink-0 transition-colors duration-300 ${
             position === 'top'
               ? 'border-b border-slate-300/80 dark:border-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.05)]'
               : 'border-t border-slate-300/80 dark:border-slate-800 shadow-[0_-1px_3px_rgba(15,23,42,0.05)]'
@@ -266,12 +284,16 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                     role="menu"
                     data-smart-menu-id="statusbar-mobile-tools"
                     aria-label="Mobile Tools"
-                    className="fixed z-[9999] p-1.5 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 shadow-xl flex items-center gap-1.5 sm:gap-2 whitespace-nowrap max-w-[calc(100vw-16px)] overflow-x-auto animate-in fade-in duration-150"
+                    className="fixed z-[9999] p-1.5 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 shadow-xl flex items-center gap-1.5 sm:gap-2 whitespace-nowrap overflow-x-auto"
                     style={{
-                      top: mobileToolsCoords?.top ?? 0,
-                      left: mobileToolsCoords?.left ?? 8,
+                      top: mobileToolsCoords ? mobileToolsCoords.top : -9999,
+                      left: mobileToolsCoords ? mobileToolsCoords.left : -9999,
+                      maxWidth: mobileToolsCoords?.maxWidth ?? 'calc(100vw - 16px)',
                       maxHeight: mobileToolsCoords?.maxHeight ?? '60dvh',
+                      visibility: mobileToolsCoords ? 'visible' : 'hidden',
                       opacity: mobileToolsCoords ? 1 : 0,
+                      pointerEvents: mobileToolsCoords ? 'auto' : 'none',
+                      transition: mobileToolsCoords ? 'opacity 100ms ease-out' : 'none',
                     }}
                   >
                     <button

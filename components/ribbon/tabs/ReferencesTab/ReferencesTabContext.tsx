@@ -51,14 +51,18 @@ export const ReferencesTabProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [activeMenu, closeMenu]);
 
   useEffect(() => {
+    let lastWidth = window.innerWidth;
     const handleResize = () => {
-      setActiveMenu(null);
-      setTriggerElement(null);
+      const nextWidth = window.innerWidth;
+      if (Math.abs(nextWidth - lastWidth) >= 2) {
+        lastWidth = nextWidth;
+        setActiveMenu(null);
+        setTriggerElement(null);
+      }
     };
     window.addEventListener('resize', handleResize);
-    // Removed scroll listener to allow scrolling inside dropdowns without closing them
     return () => {
-        window.removeEventListener('resize', handleResize);
+      window.removeEventListener('resize', handleResize);
     };
   }, []);
 

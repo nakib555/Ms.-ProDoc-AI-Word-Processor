@@ -50,7 +50,7 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
-  const [coords, setCoords] = useState<{ top: number; left: number; width: number; maxHeight: string } | null>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number; maxHeight: string; placement: 'top' | 'bottom' } | null>(null);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -76,8 +76,8 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
   const updateCoords = useCallback(() => {
     if (!triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
-    const { vw } = { vw: typeof window !== 'undefined' ? window.innerWidth : 1024 };
-    const preferredW = Math.min(vw - 16, Math.max(rect.width, menuWidth || rect.width, 140));
+    const vvWidth = Math.round(window.visualViewport?.width || window.innerWidth || 1024);
+    const preferredW = Math.min(vvWidth - 16, Math.max(rect.width, menuWidth || rect.width, 140));
     const computed = computeAnchoredPopover(rect, menuRef.current, {
       preferredWidth: preferredW,
       fallbackHeight: Math.min(300, options.length * 36 + 16),
@@ -86,11 +86,25 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
       gap: 4,
     });
 
-    setCoords({
-      top: computed.top,
-      left: computed.left,
-      width: computed.width ?? preferredW,
-      maxHeight: computed.maxHeight,
+    setCoords((prev) => {
+      const nextWidth = computed.width ?? preferredW;
+      if (
+        prev &&
+        prev.top === computed.top &&
+        prev.left === computed.left &&
+        prev.width === nextWidth &&
+        prev.maxHeight === computed.maxHeight &&
+        prev.placement === computed.placement
+      ) {
+        return prev;
+      }
+      return {
+        top: computed.top,
+        left: computed.left,
+        width: nextWidth,
+        maxHeight: computed.maxHeight,
+        placement: computed.placement,
+      };
     });
   }, [menuWidth, options.length]);
 
@@ -105,10 +119,12 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
       }
       window.addEventListener('resize', updateCoords);
       window.visualViewport?.addEventListener('resize', updateCoords);
+      window.visualViewport?.addEventListener('scroll', updateCoords);
       return () => {
         observer?.disconnect();
         window.removeEventListener('resize', updateCoords);
         window.visualViewport?.removeEventListener('resize', updateCoords);
+        window.visualViewport?.removeEventListener('scroll', updateCoords);
       };
     } else {
       setOwnerMenuIds([]);
@@ -149,7 +165,12 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
       }
     };
 
-    const handleReposition = () => requestAnimationFrame(updateCoords);
+    const handleReposition = (e: Event) => {
+      if (e.type === 'scroll' && menuRef.current && menuRef.current.contains(e.target as Node)) {
+        return;
+      }
+      requestAnimationFrame(updateCoords);
+    };
 
     document.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('resize', handleReposition);
@@ -351,15 +372,20 @@ export const SmartSelect: React.FC<SmartSelectProps> = ({
             onKeyDown={handleKeyDown}
             style={{
               position: 'fixed',
-              top: coords?.top ?? 0,
-              left: coords?.left ?? 0,
+              top: coords ? coords.top : -9999,
+              left: coords ? coords.left : -9999,
               width: coords?.width ?? 200,
               maxWidth: 'calc(100vw - 16px)',
               maxHeight: coords?.maxHeight ?? '300px',
+              visibility: coords ? 'visible' : 'hidden',
               opacity: coords ? 1 : 0,
+              transform: coords ? 'scale(1)' : 'scale(0.97)',
+              transformOrigin: coords?.placement === 'top' ? 'bottom center' : 'top center',
+              pointerEvents: coords ? 'auto' : 'none',
+              transition: coords ? 'opacity 100ms ease-out, transform 120ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
               zIndex: 10060,
             }}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {searchable && (

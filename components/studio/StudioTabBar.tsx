@@ -2,7 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { 
   Type, PlusCircle, LayoutTemplate, BookOpen, MessageSquare, 
   Layers, Eye, Table as TableIcon, Sigma, LayoutPanelTop, 
-  ChevronUp, ChevronDown
+  ChevronUp, ChevronDown, Workflow, Shapes
 } from 'lucide-react';
 import { StudioTab } from '../../types';
 import { useEditor } from '../../contexts/EditorContext';
@@ -53,10 +53,18 @@ export const StudioTabBar: React.FC<StudioTabBarProps> = ({
       onTabChange(StudioTab.FORMAT);
     } else if (activeElementType === 'equation' && prevType !== 'equation') {
       onTabChange(StudioTab.EQUATION);
+    } else if (activeElementType === 'smartart' && prevType !== 'smartart') {
+      onTabChange(StudioTab.SMARTART_DESIGN);
+    } else if (activeElementType === 'shape' && prevType !== 'shape') {
+      onTabChange(StudioTab.SHAPE_FORMAT);
     } else if (activeElementType === 'table' && prevType !== 'table') {
       onTabChange(StudioTab.TABLE_DESIGN);
     } else {
       if (activeTab === StudioTab.EQUATION && activeElementType !== 'equation') {
+        timeoutId = setTimeout(() => onTabChange(StudioTab.FORMAT), 150);
+      } else if (activeTab === StudioTab.SMARTART_DESIGN && activeElementType !== 'smartart') {
+        timeoutId = setTimeout(() => onTabChange(StudioTab.FORMAT), 150);
+      } else if (activeTab === StudioTab.SHAPE_FORMAT && activeElementType !== 'shape') {
         timeoutId = setTimeout(() => onTabChange(StudioTab.FORMAT), 150);
       } else if (activeTab === StudioTab.TABLE_DESIGN && activeElementType !== 'table') {
         timeoutId = setTimeout(() => onTabChange(StudioTab.FORMAT), 150);
@@ -72,6 +80,8 @@ export const StudioTabBar: React.FC<StudioTabBarProps> = ({
   const isHeaderFooter = activeEditingArea === 'header' || activeEditingArea === 'footer';
   const isTableActive = activeElementType === 'table';
   const isEquationActive = activeElementType === 'equation';
+  const isSmartArtActive = activeElementType === 'smartart';
+  const isShapeActive = activeElementType === 'shape';
 
   return (
     <nav 
@@ -178,6 +188,52 @@ export const StudioTabBar: React.FC<StudioTabBarProps> = ({
               <Sigma size={14} className="text-sky-600 dark:text-sky-400" />
               <span>Equation Studio</span>
               <span className="text-[9px] px-1 py-0.2 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300">Active</span>
+            </button>
+          </>
+        )}
+
+        {/* Contextual SmartArt Design Studio Tab */}
+        {isSmartArtActive && (
+          <>
+            <div className="w-[1px] h-4 bg-slate-200 dark:bg-slate-800 mx-1 flex-shrink-0" />
+            <button
+              type="button"
+              onClick={() => onTabChange(StudioTab.SMARTART_DESIGN)}
+              onMouseDown={(e) => e.preventDefault()}
+              className={`
+                relative flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all duration-150 flex-shrink-0 cursor-pointer
+                ${activeTab === StudioTab.SMARTART_DESIGN
+                  ? 'text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/40 ring-1 ring-teal-300 dark:ring-teal-700'
+                  : 'text-teal-700 dark:text-teal-400 bg-teal-50/40 dark:bg-teal-950/20 hover:bg-teal-100/50'
+                }
+              `}
+            >
+              <Workflow size={14} className="text-teal-600 dark:text-teal-400" />
+              <span>SmartArt Design</span>
+              <span className="text-[9px] px-1 py-0.2 rounded bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-300">Active</span>
+            </button>
+          </>
+        )}
+
+        {/* Contextual Shape Format Studio Tab */}
+        {isShapeActive && (
+          <>
+            <div className="w-[1px] h-4 bg-slate-200 dark:bg-slate-800 mx-1 flex-shrink-0" />
+            <button
+              type="button"
+              onClick={() => onTabChange(StudioTab.SHAPE_FORMAT)}
+              onMouseDown={(e) => e.preventDefault()}
+              className={`
+                relative flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all duration-150 flex-shrink-0 cursor-pointer
+                ${activeTab === StudioTab.SHAPE_FORMAT
+                  ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 ring-1 ring-blue-300 dark:ring-blue-700'
+                  : 'text-blue-700 dark:text-blue-400 bg-blue-50/40 dark:bg-blue-950/20 hover:bg-blue-100/50'
+                }
+              `}
+            >
+              <Shapes size={14} className="text-blue-600 dark:text-blue-400" />
+              <span>Shape Format</span>
+              <span className="text-[9px] px-1 py-0.2 rounded bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300">Active</span>
             </button>
           </>
         )}

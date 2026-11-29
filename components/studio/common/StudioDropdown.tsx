@@ -58,7 +58,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
-  const [coords, setCoords] = useState<{ top: number; left: number; maxHeight: string } | null>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number; maxHeight: string; placement: 'top' | 'bottom' } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -96,7 +96,18 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
       gap: 4,
     });
 
-    setCoords({ top: computed.top, left: computed.left, maxHeight: computed.maxHeight });
+    setCoords((prev) => {
+      if (
+        prev &&
+        prev.top === computed.top &&
+        prev.left === computed.left &&
+        prev.maxHeight === computed.maxHeight &&
+        prev.placement === computed.placement
+      ) {
+        return prev;
+      }
+      return { top: computed.top, left: computed.left, maxHeight: computed.maxHeight, placement: computed.placement };
+    });
   }, [align]);
 
   useLayoutEffect(() => {
@@ -110,10 +121,12 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
       }
       window.addEventListener('resize', updateCoords);
       window.visualViewport?.addEventListener('resize', updateCoords);
+      window.visualViewport?.addEventListener('scroll', updateCoords);
       return () => {
         observer?.disconnect();
         window.removeEventListener('resize', updateCoords);
         window.visualViewport?.removeEventListener('resize', updateCoords);
+        window.visualViewport?.removeEventListener('scroll', updateCoords);
       };
     } else {
       setOwnerMenuIds([]);
@@ -192,7 +205,10 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
       }
     };
 
-    const handleReposition = () => {
+    const handleReposition = (e?: Event) => {
+      if (e?.type === 'scroll' && menuRef.current && menuRef.current.contains(e.target as Node)) {
+        return;
+      }
       requestAnimationFrame(updateCoords);
     };
 
@@ -268,16 +284,21 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
           aria-label={title || label || 'Menu'}
           style={{
             position: 'fixed',
-            top: coords?.top ?? 0,
-            left: coords?.left ?? 0,
+            top: coords ? coords.top : -9999,
+            left: coords ? coords.left : -9999,
             maxHeight: coords?.maxHeight ?? '75dvh',
             maxWidth: 'calc(100vw - 16px)',
+            visibility: coords ? 'visible' : 'hidden',
             opacity: coords ? 1 : 0,
+            transform: coords ? 'scale(1)' : 'scale(0.97)',
+            transformOrigin: coords?.placement === 'top' ? 'bottom center' : 'top center',
+            pointerEvents: coords ? 'auto' : 'none',
+            transition: coords ? 'opacity 100ms ease-out, transform 120ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
             zIndex: 9999,
           }}
           className={`
             min-w-[min(205px,calc(100vw-16px))] overflow-y-auto rounded-lg bg-white dark:bg-slate-900 
-            border border-slate-200 dark:border-slate-800 shadow-xl py-1 focus:outline-none animate-in fade-in zoom-in-95
+            border border-slate-200 dark:border-slate-800 shadow-xl py-1 focus:outline-none
             ${menuClassName}
           `}
         >

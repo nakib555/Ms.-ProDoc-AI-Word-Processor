@@ -150,6 +150,10 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     undo, 
     redo, 
     setActiveElementType,
+    selectSmartArtElement,
+    openSmartArtDialog,
+    selectShapeElement,
+    focusActiveShapeText,
     footnotes,
     updateFootnote,
     removeFootnote,
@@ -1185,10 +1189,38 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     }
 
     const target = e.target as HTMLElement;
+    const smartArtEl = target.closest('.prodoc-smartart') as HTMLElement | null;
+    if (smartArtEl) {
+      selectSmartArtElement?.(smartArtEl);
+      setSelectedImage(null);
+      setSelectedTable(null);
+      clearSelectedCellHighlights(editorRef.current || undefined);
+      lastSelectedCellRef.current = null;
+      e.stopPropagation();
+      return;
+    } else {
+      selectSmartArtElement?.(null);
+    }
+
+    const shapeEl = target.closest('.prodoc-shape') as HTMLElement | null;
     if (target.tagName === 'IMG') {
+      selectShapeElement?.(null);
       setSelectedImage(target);
       e.stopPropagation();
+    } else if (shapeEl) {
+      selectShapeElement?.(shapeEl);
+      setSelectedTable(null);
+      clearSelectedCellHighlights(editorRef.current || undefined);
+      lastSelectedCellRef.current = null;
+      if (!shapeEl.classList.contains('prodoc-textbox') && !target.closest('.prodoc-shape-text')) {
+        setSelectedImage(shapeEl);
+        e.stopPropagation();
+      } else {
+        setSelectedImage(null);
+      }
+      return;
     } else {
+      selectShapeElement?.(null);
       setSelectedImage(null);
     }
 
@@ -1225,7 +1257,30 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     }
   };
 
+  const handleEditorDoubleClick = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    const smartArtEl = target.closest('.prodoc-smartart') as HTMLElement | null;
+    if (smartArtEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      selectSmartArtElement?.(smartArtEl);
+      openSmartArtDialog?.('edit');
+      return;
+    }
+    const shapeEl = target.closest('.prodoc-shape') as HTMLElement | null;
+    if (shapeEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      setSelectedImage(null);
+      selectShapeElement?.(shapeEl);
+      focusActiveShapeText?.();
+    }
+  };
+
   const handleImageUpdate = () => {
+    if (selectedImage && selectedImage.classList.contains('prodoc-shape')) {
+      selectShapeElement?.(selectedImage);
+    }
     if (editorRef.current && onContentChange) {
       onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
     }
@@ -1354,7 +1409,8 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   useEffect(() => {
     setSelectedImage(null);
     setSelectedTable(null);
-  }, [historyApplySeq]);
+    selectSmartArtElement?.(null);
+  }, [historyApplySeq, selectSmartArtElement]);
 
   // Sync content to editable div (never overwrite DOM mid-IME composition)
   useLayoutEffect(() => {
@@ -1431,13 +1487,15 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       const element = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
       if (!element) return;
       
-      if (element.closest('table')) {
+      if (element.closest('.prodoc-smartart')) {
+        setActiveElementType('smartart');
+      } else if (element.closest('table')) {
         setActiveElementType('table');
       } else if (element.tagName === 'IMG' || element.closest('img')) {
         setActiveElementType('image');
       } else if (element.closest('.equation-wrapper') || element.closest('math-field') || element.closest('.math-inline') || element.closest('.math-display')) {
         setActiveElementType('equation');
-      } else {
+      } else if (!editorRef.current.querySelector('.prodoc-smartart[data-selected="true"]')) {
         setActiveElementType('text');
       }
     };
@@ -1581,6 +1639,22 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (readOnly) return;
+    const keyTargetEl = e.target instanceof HTMLElement ? e.target : null;
+    const isEditingShapeText = Boolean(keyTargetEl?.closest?.('.prodoc-shape-text, .prodoc-textbox'));
+    if (!isEditingShapeText && (e.key === 'Backspace' || e.key === 'Delete') && selectedImage && editorRef.current?.contains(selectedImage)) {
+      e.preventDefault();
+      const wasShape = selectedImage.classList.contains('prodoc-shape');
+      selectedImage.remove();
+      setSelectedImage(null);
+      if (wasShape) {
+        selectShapeElement?.(null);
+      }
+      if (onContentChange && editorRef.current) {
+        editorRef.current.dataset.commitImmediate = 'true';
+        onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+      }
+      return;
+    }
     if (e.key === 'Escape' && tableDrawMode !== 'none') {
       e.preventDefault();
       window.dispatchEvent(new CustomEvent('prodoc:table-draw-mode', { detail: { mode: 'none' } }));
@@ -2120,8 +2194,18 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   };
 
   const handlePageClick = (e: React.MouseEvent) => {
-    if (e.target !== selectedImage) setSelectedImage(null);
-    if (!(e.target as HTMLElement).closest('table')) setSelectedTable(null);
+    const clickedEl = e.target as HTMLElement;
+    if (selectedImage && clickedEl !== selectedImage && clickedEl.closest('.prodoc-shape') !== selectedImage) {
+      setSelectedImage(null);
+    }
+    if (!clickedEl.closest('table')) setSelectedTable(null);
+    if (!clickedEl.closest('.prodoc-smartart')) selectSmartArtElement?.(null);
+    if (!clickedEl.closest('.prodoc-shape')) {
+      selectShapeElement?.(null);
+      document.querySelectorAll('.prodoc-shape[data-editing-text="true"]').forEach((node) => {
+        node.removeAttribute('data-editing-text');
+      });
+    }
     if (selectionMode) return;
     if (isHeaderFooterMode) {
       if (setActiveEditingArea) setActiveEditingArea('body');
@@ -2553,6 +2637,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             onKeyDown={handleKeyDown}
             onFocus={onFocus}
             onClick={handleEditorClick}
+            onDoubleClick={handleEditorDoubleClick}
             onContextMenu={handleContextMenu}
             onPointerDown={handleSmartPointerDown}
             onPointerMove={handleSmartPointerMove}
@@ -2583,7 +2668,27 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             />
           )}
           {selectedImage && editorElement && (
-            <ResizerOverlay target={selectedImage} container={editorElement} scale={scale} onUpdate={handleImageUpdate} onClear={() => setSelectedImage(null)} />
+            <ResizerOverlay
+              target={selectedImage}
+              container={editorElement}
+              scale={scale}
+              onUpdate={handleImageUpdate}
+              onClear={() => setSelectedImage(null)}
+              onDelete={() => {
+                if (selectedImage && editorRef.current?.contains(selectedImage)) {
+                  const wasShape = selectedImage.classList.contains('prodoc-shape');
+                  selectedImage.remove();
+                  setSelectedImage(null);
+                  if (wasShape) {
+                    selectShapeElement?.(null);
+                  }
+                  if (onContentChange && editorRef.current) {
+                    editorRef.current.dataset.commitImmediate = 'true';
+                    onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                  }
+                }
+              }}
+            />
           )}
           {!isTableResizerEnabled && editorElement && tables.map((t, i) => (
             <TableResizerOverlay key={`table-resizer-${i}`} target={t} container={editorElement} scale={scale} onUpdate={handleImageUpdate} />

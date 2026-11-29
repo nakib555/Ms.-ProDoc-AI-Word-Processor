@@ -50,9 +50,14 @@ export const HomeTabProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [activeMenu, closeMenu]);
 
   useEffect(() => {
+    let lastWidth = window.innerWidth;
     const handleResize = () => {
-      setActiveMenu(null);
-      setTriggerElement(null);
+      const nextWidth = window.innerWidth;
+      if (Math.abs(nextWidth - lastWidth) >= 2) {
+        lastWidth = nextWidth;
+        setActiveMenu(null);
+        setTriggerElement(null);
+      }
     };
     window.addEventListener('resize', handleResize);
     return () => {

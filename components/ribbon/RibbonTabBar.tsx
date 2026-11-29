@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, ChevronDown, ChevronUp,
   PenLine, Plus, Layout, Palette,
   CheckCircle2, Eye, FolderKanban,
-  Table, PaintBucket, Sigma, LayoutPanelTop
+  Table, PaintBucket, Sigma, LayoutPanelTop, Workflow, Shapes
 } from 'lucide-react';
 
 interface RibbonTabBarProps {
@@ -188,6 +188,12 @@ export const RibbonTabBar: React.FC<RibbonTabBarProps> = React.memo(({ activeTab
     }
     else if (activeElementType === 'equation' && prevType !== 'equation') {
       if (activeTab !== RibbonTab.EQUATION) onTabChange(RibbonTab.EQUATION);
+    }
+    else if (activeElementType === 'smartart' && prevType !== 'smartart') {
+      if (activeTab !== RibbonTab.SMARTART_DESIGN) onTabChange(RibbonTab.SMARTART_DESIGN);
+    }
+    else if (activeElementType === 'shape' && prevType !== 'shape') {
+      if (activeTab !== RibbonTab.SHAPE_FORMAT) onTabChange(RibbonTab.SHAPE_FORMAT);
     } 
     else if (activeElementType === 'table' && prevType !== 'table') {
       if (activeTab !== RibbonTab.TABLE_DESIGN && activeTab !== RibbonTab.TABLE_LAYOUT) {
@@ -196,6 +202,16 @@ export const RibbonTabBar: React.FC<RibbonTabBarProps> = React.memo(({ activeTab
     } 
     else {
       if (activeTab === RibbonTab.EQUATION && activeElementType !== 'equation') {
+        timeoutId = setTimeout(() => {
+          if (activeTabRef.current !== RibbonTab.HOME) onTabChange(RibbonTab.HOME);
+        }, 200);
+      }
+      else if (activeTab === RibbonTab.SMARTART_DESIGN && activeElementType !== 'smartart') {
+        timeoutId = setTimeout(() => {
+          if (activeTabRef.current !== RibbonTab.HOME) onTabChange(RibbonTab.HOME);
+        }, 200);
+      }
+      else if (activeTab === RibbonTab.SHAPE_FORMAT && activeElementType !== 'shape') {
         timeoutId = setTimeout(() => {
           if (activeTabRef.current !== RibbonTab.HOME) onTabChange(RibbonTab.HOME);
         }, 200);
@@ -381,6 +397,36 @@ export const RibbonTabBar: React.FC<RibbonTabBarProps> = React.memo(({ activeTab
               label="Equation" 
               isActive={activeTab === RibbonTab.EQUATION} 
               onClick={() => onTabChange(RibbonTab.EQUATION)} 
+              isContextual 
+              iconColorClass="text-blue-600 dark:text-blue-400" 
+            />
+          </>
+        )}
+
+        {/* Contextual SmartArt Design Tab */}
+        {activeElementType === 'smartart' && (
+          <>
+            <div className="w-px h-5 bg-slate-300 dark:bg-slate-700 mx-1 flex-shrink-0" />
+            <TabButton 
+              icon={Workflow} 
+              label="SmartArt Design" 
+              isActive={activeTab === RibbonTab.SMARTART_DESIGN} 
+              onClick={() => onTabChange(RibbonTab.SMARTART_DESIGN)} 
+              isContextual 
+              iconColorClass="text-teal-600 dark:text-teal-400" 
+            />
+          </>
+        )}
+
+        {/* Contextual Shape Format Tab */}
+        {activeElementType === 'shape' && (
+          <>
+            <div className="w-px h-5 bg-slate-300 dark:bg-slate-700 mx-1 flex-shrink-0" />
+            <TabButton 
+              icon={Shapes} 
+              label="Shape Format" 
+              isActive={activeTab === RibbonTab.SHAPE_FORMAT} 
+              onClick={() => onTabChange(RibbonTab.SHAPE_FORMAT)} 
               isContextual 
               iconColorClass="text-blue-600 dark:text-blue-400" 
             />
