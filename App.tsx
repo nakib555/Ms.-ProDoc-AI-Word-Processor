@@ -92,6 +92,8 @@ const AppContent: React.FC = () => {
           'header & footer': RibbonTab.HEADER_FOOTER,
           'smartart-design': RibbonTab.SMARTART_DESIGN,
           'smartart design': RibbonTab.SMARTART_DESIGN,
+          'shape-format': RibbonTab.SHAPE_FORMAT,
+          'shape format': RibbonTab.SHAPE_FORMAT,
       };
       const validValues = new Set<string>(Object.values(RibbonTab));
 

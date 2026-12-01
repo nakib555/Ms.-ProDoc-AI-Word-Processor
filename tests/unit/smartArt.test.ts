@@ -18,6 +18,7 @@ import {
   convertSmartArtToTextHTML,
   convertSmartArtToShapesHTML,
   countAllNodes,
+  updateSmartArtElement,
 } from '../../utils/smartArtEngine';
 import { BlockNormalizer } from '../../utils/layout/BlockNormalizer';
 import { computeAnchoredPopover } from '../../utils/viewportPosition';
@@ -53,16 +54,35 @@ describe('SmartArt Engine & Full MS Word Parity', () => {
     }
   });
 
-  it('renders crisp responsive SVG with max-width:100% for every layout', () => {
+  it('renders crisp responsive SVG with max-width:100% and selectable prodoc-smartart-node groups for every layout', () => {
     for (const layout of SMARTART_LAYOUTS) {
       const cfg = createDefaultSmartArtConfig(layout.id, layout.category);
       const svg = renderSmartArtSVG(cfg);
       expect(svg).toContain('<svg');
       expect(svg).toMatch(/max-width:\s*100%/);
       expect(svg).toContain('viewBox=');
+      expect(svg).toContain('class="prodoc-smartart-node"');
+      expect(svg).toContain(`data-node-id="${cfg.nodes[0].id}"`);
       const preview = renderSmartArtPreviewSVG(layout.id);
       expect(preview).toContain('<svg');
     }
+  });
+
+  it('persists widthPx and max-width:100% via updateSmartArtElement', () => {
+    const cfg = createDefaultSmartArtConfig('basic-process', 'process');
+    const host = document.createElement('div');
+    host.className = 'prodoc-smartart';
+
+    updateSmartArtElement(host, { ...cfg, widthPx: 480 });
+    expect(host.style.width).toBe('480px');
+    expect(host.style.maxWidth).toBe('100%');
+
+    updateSmartArtElement(host, { ...cfg, widthPx: 120 });
+    expect(host.style.width).toBe('220px');
+
+    updateSmartArtElement(host, { ...cfg, widthPx: undefined });
+    expect(host.style.width).toBe('100%');
+    expect(host.style.maxWidth).toBe('100%');
   });
 
   it('supports adding nodes (after, before, above, below, assistant), updating text, and removing nodes', () => {
@@ -186,8 +206,8 @@ describe('Shapes Rendering, Vector Fidelity & Normalization', () => {
     const arrowDef = LineShapes.find((s) => s.id === 'StraightConnectorArrow')!;
     const blueArrow = getShapeHtml(arrowDef, { color: '#2563eb' });
     const roseArrow = getShapeHtml(arrowDef, { color: '#e11d48' });
-    const idBlue = blueArrow.match(/id="([^"]+)"/)?.[1];
-    const idRose = roseArrow.match(/id="([^"]+)"/)?.[1];
+    const idBlue = blueArrow.match(/<marker id="([^"]+)"/)?.[1];
+    const idRose = roseArrow.match(/<marker id="([^"]+)"/)?.[1];
     expect(idBlue).toBeTruthy();
     expect(idRose).toBeTruthy();
     expect(idBlue).not.toBe(idRose);

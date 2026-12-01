@@ -38,20 +38,21 @@ export const ShapeFormatTab: React.FC = () => {
 
   const [openMenu, setOpenMenu] = useState<'change' | 'outline' | null>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [triggerEl, setTriggerEl] = useState<HTMLButtonElement | null>(null);
   const changeBtnRef = useRef<HTMLButtonElement | null>(null);
   const outlineBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const openAnchoredMenu = useCallback((id: 'change' | 'outline', btn: HTMLButtonElement | null) => {
     if (!btn) return;
-    setOpenMenu((prev) => {
-      if (prev === id) return null;
-      triggerRef.current = btn;
-      const r = btn.getBoundingClientRect();
-      setMenuPos({ top: r.bottom + 6, left: r.left });
-      return id;
-    });
-  }, []);
+    if (openMenu === id) {
+      setOpenMenu(null);
+      return;
+    }
+    setTriggerEl(btn);
+    const r = btn.getBoundingClientRect();
+    setMenuPos({ top: r.bottom + 6, left: r.left });
+    setOpenMenu(id);
+  }, [openMenu]);
 
   if (!activeShape) {
     return (
@@ -358,7 +359,7 @@ export const ShapeFormatTab: React.FC = () => {
       <MenuPortal
         id="shape_change_menu"
         activeMenu={openMenu === 'change' ? 'shape_change_menu' : null}
-        triggerElement={triggerRef.current}
+        triggerElement={triggerEl}
         menuPos={menuPos}
         closeMenu={() => setOpenMenu(null)}
         width={320}
@@ -403,7 +404,7 @@ export const ShapeFormatTab: React.FC = () => {
       <MenuPortal
         id="shape_outline_menu"
         activeMenu={openMenu === 'outline' ? 'shape_outline_menu' : null}
-        triggerElement={triggerRef.current}
+        triggerElement={triggerEl}
         menuPos={menuPos}
         closeMenu={() => setOpenMenu(null)}
         width={220}

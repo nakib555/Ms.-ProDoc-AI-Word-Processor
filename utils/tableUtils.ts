@@ -136,6 +136,47 @@ export function focusTableCellLikeWord(cell: HTMLTableCellElement, scroll = true
   }
 }
 
+/**
+ * Collapse the caret cleanly at the start or end of a table cell without selecting all contents
+ * (used for ArrowUp / ArrowDown vertical cell navigation and Backspace boundary jumps).
+ */
+export function placeCaretInTableCell(
+  cell: HTMLTableCellElement,
+  edge: 'start' | 'end' = 'start',
+  scroll = false
+): void {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  if (isCellVisuallyEmpty(cell)) {
+    range.setStart(cell, 0);
+    range.collapse(true);
+  } else {
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    const textNodes: Text[] = [];
+    let current = walker.nextNode();
+    while (current) {
+      if ((current.nodeValue || '').length > 0) {
+        textNodes.push(current as Text);
+      }
+      current = walker.nextNode();
+    }
+    if (textNodes.length > 0) {
+      const targetText = edge === 'start' ? textNodes[0] : textNodes[textNodes.length - 1];
+      range.setStart(targetText, edge === 'start' ? 0 : targetText.length);
+      range.collapse(true);
+    } else {
+      range.selectNodeContents(cell);
+      range.collapse(edge === 'start');
+    }
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+  if (scroll && typeof cell.scrollIntoView === 'function') {
+    cell.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
 export function clearSelectedCellHighlights(scope?: ParentNode): void {
   const root = scope || (typeof document !== 'undefined' ? document : null);
   if (!root) return;
@@ -422,12 +463,31 @@ export function insertTableColumn(
   // Rebalance percentage/pixel column widths if table uses fixed layout with explicit widths
   if (table.style.tableLayout === 'fixed' && grid.rows[0]) {
     const firstRowCells = Array.from(grid.rows[0].cells);
-    const allHavePct = firstRowCells.some((c) => c.style.width.endsWith('%'));
-    if (allHavePct && firstRowCells.length > 0) {
-      const eqPct = `${(100 / firstRowCells.length).toFixed(2)}%`;
+    const hasPct = firstRowCells.some((c) => c.style.width.endsWith('%'));
+    if (hasPct && firstRowCells.length > 0) {
+      const totalSpan = firstRowCells.reduce((sum, c) => sum + (c.colSpan || 1), 0);
       firstRowCells.forEach((c) => {
-        c.style.width = eqPct;
+        const span = c.colSpan || 1;
+        c.style.width = `${((100 * span) / Math.max(1, totalSpan)).toFixed(2)}%`;
       });
+    } else {
+      const pxCells = firstRowCells.filter((c) => c.style.width.endsWith('px'));
+      if (pxCells.length > 0 && firstRowCells.length > 1) {
+        const existingSum = pxCells.reduce((acc, c) => acc + (parseFloat(c.style.width) || 80), 0);
+        const containerW = table.clientWidth || existingSum;
+        const targetTotal = Math.max(containerW, existingSum);
+        const avgColW = Math.max(36, Math.round(targetTotal / firstRowCells.length));
+        const remainingForExisting = Math.max(firstRowCells.length * 24, targetTotal - avgColW);
+        const scaleRatio = existingSum > 0 ? remainingForExisting / existingSum : 1;
+        firstRowCells.forEach((c) => {
+          if (c.style.width.endsWith('px')) {
+            const curW = parseFloat(c.style.width) || avgColW;
+            c.style.width = `${Math.max(24, Math.round(curW * scaleRatio))}px`;
+          } else {
+            c.style.width = `${avgColW}px`;
+          }
+        });
+      }
     }
   }
 
@@ -439,6 +499,7 @@ export function insertTableColumn(
 
 /**
  * Delete row(s) containing selected cells or refCell.
+ * Preserves and adjusts rowSpan for merged cells intersecting deleted rows.
  * If all rows are deleted, deletes the entire table cleanly (MS Word behavior).
  */
 export function deleteTableRow(
@@ -461,11 +522,58 @@ export function deleteTableRow(
     return { tableRemoved: true };
   }
 
+  const grid = buildTableGrid(table);
+  const refPos = getCellGridPosition(table, refCell);
+  const deletedRowIdxSet = new Set<number>(
+    rowsToDelete.map((r) => grid.rows.indexOf(r)).filter((idx) => idx >= 0)
+  );
+
+  // Adjust rowSpan on spanning cells before removing DOM rows
+  const handledMerged = new Set<HTMLTableCellElement>();
+  for (let r = 0; r < grid.rows.length; r++) {
+    for (let c = 0; c < grid.colCount; c++) {
+      const slot = grid.matrix[r][c];
+      if (!slot || !slot.isOrigin || handledMerged.has(slot.cell) || slot.rowSpan <= 1) continue;
+      handledMerged.add(slot.cell);
+
+      const endRow = slot.originRow + slot.rowSpan - 1;
+      let deletedInSpan = 0;
+      let firstSurvivingRow = -1;
+      for (let sr = slot.originRow; sr <= endRow && sr < grid.rows.length; sr++) {
+        if (deletedRowIdxSet.has(sr)) {
+          deletedInSpan += 1;
+        } else if (firstSurvivingRow === -1) {
+          firstSurvivingRow = sr;
+        }
+      }
+
+      if (deletedInSpan === 0 || firstSurvivingRow === -1) continue;
+      const newSpan = Math.max(1, slot.rowSpan - deletedInSpan);
+
+      if (deletedRowIdxSet.has(slot.originRow)) {
+        // Migrate surviving portion of row-spanning cell into the first surviving row
+        const destRow = grid.rows[firstSurvivingRow];
+        let beforeNode: HTMLTableCellElement | null = null;
+        for (let sc = slot.originCol + 1; sc < grid.colCount; sc++) {
+          const destSlot = grid.matrix[firstSurvivingRow]?.[sc];
+          if (destSlot && destSlot.isOrigin && destSlot.cell.parentElement === destRow) {
+            beforeNode = destSlot.cell;
+            break;
+          }
+        }
+        slot.cell.rowSpan = newSpan;
+        destRow.insertBefore(slot.cell, beforeNode);
+      } else {
+        slot.cell.rowSpan = newSpan;
+      }
+    }
+  }
+
   // Determine focus destination before deleting
-  const firstDelIdx = allRows.indexOf(rowsToDelete[0]);
-  const lastDelIdx = allRows.indexOf(rowsToDelete[rowsToDelete.length - 1]);
+  const firstDelIdx = Math.min(...Array.from(deletedRowIdxSet));
+  const lastDelIdx = Math.max(...Array.from(deletedRowIdxSet));
   const focusTargetRow = allRows[lastDelIdx + 1] || allRows[firstDelIdx - 1] || null;
-  const targetCellCol = refCell.cellIndex;
+  const targetColIdx = refPos?.colIndex ?? refCell.cellIndex ?? 0;
 
   rowsToDelete.forEach((r) => r.remove());
   clearSelectedCellHighlights(table);
@@ -476,8 +584,11 @@ export function deleteTableRow(
     return { tableRemoved: true };
   }
 
-  if (focusTargetRow && focusTargetRow.cells.length > 0) {
-    const targetCell = focusTargetRow.cells[Math.min(targetCellCol, focusTargetRow.cells.length - 1)];
+  const nextGrid = buildTableGrid(table);
+  const focusRowIdx = focusTargetRow ? nextGrid.rows.indexOf(focusTargetRow) : Math.min(firstDelIdx, nextGrid.rows.length - 1);
+  if (focusRowIdx >= 0 && nextGrid.rows[focusRowIdx]) {
+    const clampedCol = Math.min(targetColIdx, Math.max(0, nextGrid.colCount - 1));
+    const targetCell = nextGrid.matrix[focusRowIdx]?.[clampedCol]?.cell || nextGrid.rows[focusRowIdx].cells[0];
     if (targetCell) focusTableCellLikeWord(targetCell, false);
   }
   return { tableRemoved: false };
@@ -485,7 +596,7 @@ export function deleteTableRow(
 
 /**
  * Delete column(s) corresponding to selected cells or refCell using logical grid coordinates.
- * Removes the entire table if the last column is deleted (MS Word behavior).
+ * Supports multi-column selection and removes the entire table if all columns are deleted (MS Word behavior).
  */
 export function deleteTableColumn(
   table: HTMLTableElement,
@@ -499,23 +610,48 @@ export function deleteTableColumn(
     return { tableRemoved: true };
   }
 
-  const pos = getCellGridPosition(table, refCell);
-  if (!pos) return { tableRemoved: false };
+  const selected = getSelectedTableCells(table);
+  const targetCells = selected.length > 0 ? selected : [refCell];
+  const colsSet = new Set<number>();
 
-  const colToDelete = pos.colIndex;
-  const touchedCells = new Set<HTMLTableCellElement>();
-
-  for (let r = 0; r < grid.rows.length; r++) {
-    const slot = grid.matrix[r][colToDelete];
-    if (!slot || touchedCells.has(slot.cell)) continue;
-    touchedCells.add(slot.cell);
-
-    if (slot.colSpan > 1) {
-      slot.cell.colSpan = slot.colSpan - 1;
+  targetCells.forEach((cell) => {
+    const pos = getCellGridPosition(table, cell);
+    if (!pos) return;
+    if (selected.length > 1) {
+      for (let c = pos.colIndex; c < pos.colIndex + pos.colSpan; c++) {
+        colsSet.add(c);
+      }
     } else {
-      slot.cell.remove();
+      colsSet.add(pos.colIndex);
     }
+  });
+
+  if (colsSet.size === 0) return { tableRemoved: false };
+  if (colsSet.size >= grid.colCount) {
+    table.remove();
+    ensureEditorHasBlock(editorEl);
+    return { tableRemoved: true };
   }
+
+  const refPos = getCellGridPosition(table, refCell);
+  const colsDesc = Array.from(colsSet).sort((a, b) => b - a);
+  const minDeletedCol = colsDesc[colsDesc.length - 1];
+
+  colsDesc.forEach((colToDelete) => {
+    const currentGrid = buildTableGrid(table);
+    const touchedCells = new Set<HTMLTableCellElement>();
+    for (let r = 0; r < currentGrid.rows.length; r++) {
+      const slot = currentGrid.matrix[r]?.[colToDelete];
+      if (!slot || touchedCells.has(slot.cell)) continue;
+      touchedCells.add(slot.cell);
+
+      if (slot.colSpan > 1) {
+        slot.cell.colSpan = slot.colSpan - 1;
+      } else {
+        slot.cell.remove();
+      }
+    }
+  });
 
   clearSelectedCellHighlights(table);
 
@@ -526,9 +662,22 @@ export function deleteTableColumn(
   }
 
   const nextGrid = buildTableGrid(table);
-  const focusRow = nextGrid.rows[Math.min(pos.rowIndex, nextGrid.rows.length - 1)];
+  if (table.style.tableLayout === 'fixed' && nextGrid.rows[0]) {
+    const firstRowCells = Array.from(nextGrid.rows[0].cells);
+    const hasPct = firstRowCells.some((c) => c.style.width.endsWith('%'));
+    if (hasPct && firstRowCells.length > 0) {
+      const totalSpan = firstRowCells.reduce((sum, c) => sum + (c.colSpan || 1), 0);
+      firstRowCells.forEach((c) => {
+        const span = c.colSpan || 1;
+        c.style.width = `${((100 * span) / Math.max(1, totalSpan)).toFixed(2)}%`;
+      });
+    }
+  }
+
+  const focusRowIdx = Math.min(refPos?.rowIndex ?? 0, nextGrid.rows.length - 1);
+  const focusRow = nextGrid.rows[focusRowIdx];
   if (focusRow && focusRow.cells.length > 0) {
-    const nextCell = nextGrid.matrix[Math.min(pos.rowIndex, nextGrid.rows.length - 1)]?.[Math.min(colToDelete, nextGrid.colCount - 1)]?.cell || focusRow.cells[0];
+    const nextCell = nextGrid.matrix[focusRowIdx]?.[Math.min(minDeletedCol, nextGrid.colCount - 1)]?.cell || focusRow.cells[0];
     if (nextCell) focusTableCellLikeWord(nextCell, false);
   }
 
@@ -986,8 +1135,10 @@ export function readTableDesignState(table: HTMLTableElement): {
 export function applyTableDesignOptions(
   table: HTMLTableElement,
   options: TableDesignOptionsState,
-  themeKey: string = 'slate'
+  themeKey: string = 'slate',
+  config?: { preserveCustomBorders?: boolean }
 ): void {
+  const preserveCustomBorders = config?.preserveCustomBorders ?? true;
   const theme = TABLE_DESIGN_THEMES[themeKey] || TABLE_DESIGN_THEMES.slate;
   table.setAttribute('data-table-theme', themeKey);
   table.setAttribute('data-header-row', String(options.headerRow));
@@ -1012,10 +1163,17 @@ export function applyTableDesignOptions(
       const isFirstCol = options.firstColumn && c === 0;
       const isLastCol = options.lastColumn && colCount > 1 && c + slot.colSpan >= colCount;
       const manualShading = cell.getAttribute('data-cell-shading');
+      const hasCustomBorder = preserveCustomBorders && cell.getAttribute('data-custom-border') === 'true';
 
-      cell.style.border = theme.border;
-      cell.style.borderTop = '';
-      cell.style.borderBottom = '';
+      if (!preserveCustomBorders) {
+        cell.removeAttribute('data-custom-border');
+      }
+
+      if (!hasCustomBorder) {
+        cell.style.border = theme.border;
+        cell.style.borderTop = '';
+        cell.style.borderBottom = '';
+      }
       cell.style.backgroundColor = '';
       cell.style.color = '';
       cell.style.fontWeight = 'normal';
@@ -1026,8 +1184,10 @@ export function applyTableDesignOptions(
         cell.style.fontWeight = 'bold';
       } else if (isTotal) {
         cell.style.fontWeight = 'bold';
-        cell.style.borderTop = '2px double #475569';
-        cell.style.borderBottom = '2px solid #475569';
+        if (!hasCustomBorder) {
+          cell.style.borderTop = '2px double #475569';
+          cell.style.borderBottom = '2px solid #475569';
+        }
         cell.style.backgroundColor = manualShading || theme.accentBg;
       } else {
         const bodyRowIndex = options.headerRow ? r - 1 : r;
@@ -1118,6 +1278,7 @@ export function applyTableBorders(
       visited.add(slot.cell);
 
       const cell = slot.cell;
+      cell.setAttribute('data-custom-border', 'true');
       const cellTop = r === minR;
       const cellBottom = r + slot.rowSpan - 1 >= maxR;
       const cellLeft = c === minC;

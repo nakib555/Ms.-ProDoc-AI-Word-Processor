@@ -74,6 +74,8 @@ export const TableDesignTab: React.FC = () => {
   const [borderColor, setBorderColor] = useState<string>('#334155');
   const [borderPainterActive, setBorderPainterActive] = useState<boolean>(false);
   const [activeBorderMode, setActiveBorderMode] = useState<BorderPresetMode | null>(null);
+  const lastValidCellRef = useRef<HTMLTableCellElement | null>(null);
+  const lastValidTableRef = useRef<HTMLTableElement | null>(null);
 
   useEffect(() => {
     const syncFromActiveTable = () => {
@@ -81,8 +83,11 @@ export const TableDesignTab: React.FC = () => {
       if (!sel || sel.rangeCount === 0) return;
       const anchor = sel.anchorNode;
       const el = anchor?.nodeType === Node.ELEMENT_NODE ? (anchor as HTMLElement) : anchor?.parentElement;
+      const cell = el?.closest('.prodoc-editor td, .prodoc-editor th') as HTMLTableCellElement | null;
       const table = el?.closest('.prodoc-editor table') as HTMLTableElement | null;
+      if (cell) lastValidCellRef.current = cell;
       if (!table) return;
+      lastValidTableRef.current = table;
       const state = readTableDesignState(table);
       setActiveTheme(state.themeKey);
       setOptions(state.options);
@@ -91,10 +96,12 @@ export const TableDesignTab: React.FC = () => {
     syncFromActiveTable();
     document.addEventListener('selectionchange', syncFromActiveTable);
     document.addEventListener('mouseup', syncFromActiveTable);
+    document.addEventListener('pointerup', syncFromActiveTable);
     document.addEventListener('keyup', syncFromActiveTable);
     return () => {
       document.removeEventListener('selectionchange', syncFromActiveTable);
       document.removeEventListener('mouseup', syncFromActiveTable);
+      document.removeEventListener('pointerup', syncFromActiveTable);
       document.removeEventListener('keyup', syncFromActiveTable);
     };
   }, []);
@@ -118,12 +125,32 @@ export const TableDesignTab: React.FC = () => {
 
   const getActiveCellAndTable = (): { cell: HTMLTableCellElement | null; table: HTMLTableElement | null } => {
     const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0) return { cell: null, table: null };
-    const anchor = selection.anchorNode;
-    const el = anchor?.nodeType === Node.ELEMENT_NODE ? (anchor as HTMLElement) : anchor?.parentElement;
-    const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || null;
-    const table = (el?.closest('table') as HTMLTableElement | null) || null;
-    return { cell, table };
+    if (selection && selection.rangeCount > 0) {
+      const anchor = selection.anchorNode;
+      const el = anchor?.nodeType === Node.ELEMENT_NODE ? (anchor as HTMLElement) : anchor?.parentElement;
+      const cell = (el?.closest('.prodoc-editor td, .prodoc-editor th') as HTMLTableCellElement | null) || null;
+      const table = (el?.closest('.prodoc-editor table') as HTMLTableElement | null) || null;
+      if (table) {
+        if (cell) lastValidCellRef.current = cell;
+        lastValidTableRef.current = table;
+        return { cell, table };
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const selected = document.querySelector('.prodoc-editor td.selectedCell, .prodoc-editor th.selectedCell') as HTMLTableCellElement | null;
+      if (selected) {
+        const tbl = selected.closest('table') as HTMLTableElement | null;
+        lastValidCellRef.current = selected;
+        if (tbl) lastValidTableRef.current = tbl;
+        return { cell: selected, table: tbl };
+      }
+    }
+    const cachedTable = lastValidTableRef.current?.isConnected ? lastValidTableRef.current : null;
+    const cachedCell = lastValidCellRef.current?.isConnected ? lastValidCellRef.current : null;
+    return {
+      cell: cachedCell || (cachedTable?.querySelector('td, th') as HTMLTableCellElement | null) || null,
+      table: cachedTable,
+    };
   };
 
   const emitEditorInput = (el: Element | null) => {
@@ -146,7 +173,7 @@ export const TableDesignTab: React.FC = () => {
     setOptions(next);
     runOnTable((table) => {
       const themeKey = table.getAttribute('data-table-theme') || activeTheme;
-      applyTableDesignOptions(table, next, themeKey);
+      applyTableDesignOptions(table, next, themeKey, { preserveCustomBorders: true });
     });
   };
 
@@ -154,7 +181,7 @@ export const TableDesignTab: React.FC = () => {
     setActiveTheme(themeKey);
     closeTableMenu();
     runOnTable((table) => {
-      applyTableDesignOptions(table, options, themeKey);
+      applyTableDesignOptions(table, options, themeKey, { preserveCustomBorders: false });
     });
   };
 
@@ -205,6 +232,7 @@ export const TableDesignTab: React.FC = () => {
       const dRight = Math.abs(rect.right - e.clientX);
       const minEdge = Math.min(dTop, dBottom, dLeft, dRight);
 
+      cell.setAttribute('data-custom-border', 'true');
       if (minEdge <= edgeThreshold) {
         if (minEdge === dTop) cell.style.borderTop = rule;
         else if (minEdge === dBottom) cell.style.borderBottom = rule;

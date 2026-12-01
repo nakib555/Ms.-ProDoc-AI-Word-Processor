@@ -3,6 +3,17 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useGestureContext } from '../contexts/GestureContext';
 import { isAnyModalOpen, isEventInsideModal } from '../utils/modalScroll';
 
+export interface ZoomFocalRequest {
+  prevZoom: number;
+  nextZoom: number;
+  vpX: number;
+  vpY: number;
+  panX: number;
+  panY: number;
+  oldScrollLeft: number;
+  oldScrollTop: number;
+}
+
 interface UseTouchZoomOptions {
   containerRef: React.RefObject<HTMLDivElement | null>;
   contentRef?: React.RefObject<HTMLDivElement | null>;
@@ -12,6 +23,7 @@ interface UseTouchZoomOptions {
   maxZoom?: number;
   onDoubleTap?: () => void;
   onPinchStart?: () => void;
+  onZoomCommit?: (request: ZoomFocalRequest) => void;
   enabled?: boolean;
   calibrationScale?: number;
 }
@@ -48,6 +60,7 @@ export const useTouchZoom = ({
   maxZoom = 500,
   onDoubleTap,
   onPinchStart,
+  onZoomCommit,
   enabled = true,
   calibrationScale = 1,
 }: UseTouchZoomOptions): TouchZoomResult => {
@@ -68,6 +81,7 @@ export const useTouchZoom = ({
   const setZoomRef = useRef(setZoom);
   const onPinchStartRef = useRef(onPinchStart);
   const onDoubleTapRef = useRef(onDoubleTap);
+  const onZoomCommitRef = useRef(onZoomCommit);
   const gestureContextRef = useRef(gestureContext);
   const contentRefLatest = useRef(contentRef);
 
@@ -75,6 +89,7 @@ export const useTouchZoom = ({
     setZoomRef.current = setZoom;
     onPinchStartRef.current = onPinchStart;
     onDoubleTapRef.current = onDoubleTap;
+    onZoomCommitRef.current = onZoomCommit;
     gestureContextRef.current = gestureContext;
     contentRefLatest.current = contentRef;
   });
@@ -161,9 +176,13 @@ export const useTouchZoom = ({
     const currentZoom = zoomRef.current;
     const scaleRatio = targetZoom / currentZoom;
     const containerRect = container.getBoundingClientRect();
+    const vpX = focalPoint ? focalPoint.x - containerRect.left : container.clientWidth / 2;
+    const vpY = focalPoint ? focalPoint.y - containerRect.top : container.clientHeight / 2;
+    const oldScrollLeft = container.scrollLeft;
+    const oldScrollTop = container.scrollTop;
 
-    const fx = focalPoint ? focalPoint.x - containerRect.left + container.scrollLeft : container.scrollLeft + containerRect.width / 2;
-    const fy = focalPoint ? focalPoint.y - containerRect.top + container.scrollTop : container.scrollTop + containerRect.height / 2;
+    const fx = oldScrollLeft + vpX;
+    const fy = oldScrollTop + vpY;
 
     content.style.transformOrigin = `${fx}px ${fy}px`;
     content.style.willChange = 'transform';
@@ -177,17 +196,34 @@ export const useTouchZoom = ({
     if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
     transitionTimerRef.current = setTimeout(() => {
       zoomRef.current = targetZoom;
-      setZoomRef.current(targetZoom);
-      const newScrollLeft = Math.max(0, fx * scaleRatio - (fx - container.scrollLeft));
-      const newScrollTop = Math.max(0, fy * scaleRatio - (fy - container.scrollTop));
 
       content.style.transition = 'none';
       content.style.transform = '';
       content.style.transformOrigin = '';
       content.style.willChange = '';
 
-      container.scrollLeft = newScrollLeft;
-      container.scrollTop = newScrollTop;
+      if (onZoomCommitRef.current) {
+        onZoomCommitRef.current({
+          prevZoom: currentZoom,
+          nextZoom: targetZoom,
+          vpX,
+          vpY,
+          panX: 0,
+          panY: 0,
+          oldScrollLeft,
+          oldScrollTop,
+        });
+        setZoomRef.current(targetZoom);
+      } else {
+        const newScrollLeft = Math.max(0, fx * scaleRatio - vpX);
+        const newScrollTop = Math.max(0, fy * scaleRatio - vpY);
+        setZoomRef.current(targetZoom);
+        requestAnimationFrame(() => {
+          container.scrollLeft = newScrollLeft;
+          container.scrollTop = newScrollTop;
+        });
+      }
+
       setIsPinching(false);
       gestureContextRef.current.setIsPinching(false);
       transitionTimerRef.current = null;
@@ -357,13 +393,8 @@ export const useTouchZoom = ({
         zoomRef.current = targetZoom;
 
         const content = contentRefLatest.current?.current ?? null;
-        const scaleRatio = targetZoom / startZoom;
-        const newScrollLeft = Math.max(0, focalX * scaleRatio - (focalX - initialScrollLeft) - currentPanX);
-        const newScrollTop = Math.max(0, focalY * scaleRatio - (focalY - initialScrollTop) - currentPanY);
-
-        // Atomic commit to state: immediately set new zoom and update HUD
-        setZoomRef.current(targetZoom);
-        triggerHUD(targetZoom);
+        const vpX = focalX - initialScrollLeft;
+        const vpY = focalY - initialScrollTop;
 
         if (content) {
           content.style.transition = 'none';
@@ -372,8 +403,30 @@ export const useTouchZoom = ({
           content.style.willChange = '';
         }
 
-        container.scrollLeft = newScrollLeft;
-        container.scrollTop = newScrollTop;
+        if (onZoomCommitRef.current) {
+          onZoomCommitRef.current({
+            prevZoom: startZoom,
+            nextZoom: targetZoom,
+            vpX,
+            vpY,
+            panX: currentPanX,
+            panY: currentPanY,
+            oldScrollLeft: initialScrollLeft,
+            oldScrollTop: initialScrollTop,
+          });
+          setZoomRef.current(targetZoom);
+          triggerHUD(targetZoom);
+        } else {
+          const scaleRatio = targetZoom / startZoom;
+          const newScrollLeft = Math.max(0, focalX * scaleRatio - vpX - currentPanX);
+          const newScrollTop = Math.max(0, focalY * scaleRatio - vpY - currentPanY);
+          setZoomRef.current(targetZoom);
+          triggerHUD(targetZoom);
+          requestAnimationFrame(() => {
+            container.scrollLeft = newScrollLeft;
+            container.scrollTop = newScrollTop;
+          });
+        }
 
         // Momentum pan physics calculation
         if (touchHistoryRef.current.length >= 2) {
@@ -417,20 +470,41 @@ export const useTouchZoom = ({
         const mouseX = e.clientX - rect.left;
         const mouseY = e.clientY - rect.top;
 
-        const currentScale = (zoomRef.current / 100) * calibrationScaleRef.current;
-        const contentX = (container.scrollLeft + mouseX) / currentScale;
-        const contentY = (container.scrollTop + mouseY) / currentScale;
-
+        const prevZoomVal = zoomRef.current;
         const delta = -e.deltaY * 0.4;
-        const newZoom = clampZoom(zoomRef.current + delta);
-        const newScale = (newZoom / 100) * calibrationScaleRef.current;
+        const newZoom = clampZoom(prevZoomVal + delta);
 
-        zoomRef.current = newZoom;
-        setZoomRef.current(newZoom);
-        triggerHUD(newZoom);
+        if (onZoomCommitRef.current) {
+          onZoomCommitRef.current({
+            prevZoom: prevZoomVal,
+            nextZoom: newZoom,
+            vpX: mouseX,
+            vpY: mouseY,
+            panX: 0,
+            panY: 0,
+            oldScrollLeft: container.scrollLeft,
+            oldScrollTop: container.scrollTop,
+          });
+          zoomRef.current = newZoom;
+          setZoomRef.current(newZoom);
+          triggerHUD(newZoom);
+        } else {
+          const currentScale = (prevZoomVal / 100) * calibrationScaleRef.current;
+          const contentX = (container.scrollLeft + mouseX) / currentScale;
+          const contentY = (container.scrollTop + mouseY) / currentScale;
+          const newScale = (newZoom / 100) * calibrationScaleRef.current;
 
-        container.scrollLeft = contentX * newScale - mouseX;
-        container.scrollTop = contentY * newScale - mouseY;
+          zoomRef.current = newZoom;
+          setZoomRef.current(newZoom);
+          triggerHUD(newZoom);
+
+          const nextLeft = Math.max(0, contentX * newScale - mouseX);
+          const nextTop = Math.max(0, contentY * newScale - mouseY);
+          requestAnimationFrame(() => {
+            container.scrollLeft = nextLeft;
+            container.scrollTop = nextTop;
+          });
+        }
       }
     };
 

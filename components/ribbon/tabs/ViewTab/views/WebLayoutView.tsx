@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PageConfig } from '../../../../../types';
 import { useMathLive } from '../../../../../hooks/useMathLive';
 import { useEditor } from '../../../../../contexts/EditorContext';
-import { useTouchZoom } from '../../../../../hooks/useTouchZoom';
+import { useTouchZoom, ZoomFocalRequest } from '../../../../../hooks/useTouchZoom';
 import { useGestureContext } from '../../../../../contexts/GestureContext';
 import { insertEquationBox } from '../../InsertTab/symbols/equation_subTab/common/mathUtils';
 
@@ -50,6 +50,9 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
   const [unscaledHeight, setUnscaledHeight] = useState(800);
   const isComposingRef = useRef(false);
   const pendingExternalSyncRef = useRef(false);
+  const lastKnownScrollRef = useRef<{ left: number; top: number }>({ left: 0, top: 0 });
+  const pendingZoomAnchorRef = useRef<ZoomFocalRequest | null>(null);
+  const prevCommittedWebRef = useRef<{ scale: number; contentWidth: number; pad: number } | null>(null);
 
   const { isPinching } = useTouchZoom({
     containerRef,
@@ -65,6 +68,21 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
     onPinchStart: () => {
       if (zoomMode !== 'custom') {
         setZoomMode('custom');
+      }
+    },
+    onZoomCommit: (req) => {
+      const existing = pendingZoomAnchorRef.current;
+      if (existing) {
+        pendingZoomAnchorRef.current = {
+          ...req,
+          prevZoom: existing.prevZoom,
+          oldScrollLeft: existing.oldScrollLeft,
+          oldScrollTop: existing.oldScrollTop,
+          panX: existing.panX + req.panX,
+          panY: existing.panY + req.panY,
+        };
+      } else {
+        pendingZoomAnchorRef.current = req;
       }
     },
     minZoom: 20,
@@ -209,13 +227,18 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
       
       if (element.closest('.prodoc-smartart')) {
           setActiveElementType('smartart');
+      } else if (element.closest('.prodoc-shape')) {
+          setActiveElementType('shape');
       } else if (element.closest('table')) {
           setActiveElementType('table');
       } else if (element.tagName === 'IMG' || element.closest('img')) {
           setActiveElementType('image');
       } else if (element.closest('.equation-wrapper') || element.closest('math-field') || element.closest('.math-inline') || element.closest('.math-display')) {
           setActiveElementType('equation');
-      } else if (!editorRef.current.querySelector('.prodoc-smartart[data-selected="true"]')) {
+      } else if (
+          !editorRef.current.querySelector('.prodoc-smartart[data-selected="true"]') &&
+          !editorRef.current.querySelector('.prodoc-shape[data-selected="true"]')
+      ) {
           setActiveElementType('text');
       }
     };
@@ -224,8 +247,11 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
     
     const handleFocusIn = (e: FocusEvent) => {
         const target = e.target as HTMLElement | null;
-        if (target && (target.tagName?.toLowerCase() === 'math-field' || target.closest('.equation-wrapper')) && editorRef.current?.contains(target)) {
+        if (!target || !editorRef.current?.contains(target)) return;
+        if (target.tagName?.toLowerCase() === 'math-field' || target.closest('.equation-wrapper')) {
             setActiveElementType('equation');
+        } else if (target.closest('.prodoc-shape')) {
+            setActiveElementType('shape');
         }
     };
     
@@ -283,11 +309,93 @@ export const WebLayoutView: React.FC<WebLayoutViewProps> = ({
     }
   }, [viewportWidth, pad, basePageWidth, calibrationScale, zoomMode, zoom, setZoom]);
 
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    const contentWidth = Math.max(viewportWidth, scaledWidth + pad * 2);
+    const current = { scale, contentWidth, pad };
+
+    if (!container || viewportWidth <= 0) {
+      prevCommittedWebRef.current = current;
+      return;
+    }
+
+    const prev = prevCommittedWebRef.current;
+    if (!prev || prev.scale <= 0 || scale <= 0) {
+      prevCommittedWebRef.current = current;
+      lastKnownScrollRef.current = { left: container.scrollLeft, top: container.scrollTop };
+      return;
+    }
+
+    if (Math.abs(prev.scale - scale) < 0.0001) {
+      prevCommittedWebRef.current = current;
+      lastKnownScrollRef.current = { left: container.scrollLeft, top: container.scrollTop };
+      return;
+    }
+
+    const pending = pendingZoomAnchorRef.current;
+    pendingZoomAnchorRef.current = null;
+
+    const oldScrollLeft = pending ? pending.oldScrollLeft : lastKnownScrollRef.current.left;
+    const oldScrollTop = pending ? pending.oldScrollTop : lastKnownScrollRef.current.top;
+    const scaleRatio = scale / prev.scale;
+    const vpW = container.clientWidth || viewportWidth;
+    const vpH = container.clientHeight || 0;
+
+    let vpX = pending ? pending.vpX : vpW / 2;
+    let vpY = pending ? pending.vpY : vpH / 2;
+    const panX = pending ? pending.panX : 0;
+    const panY = pending ? pending.panY : 0;
+
+    if (!pending && typeof window !== 'undefined' && vpH > 0) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && container.contains(sel.getRangeAt(0).startContainer)) {
+        const range = sel.getRangeAt(0);
+        let caretRect = range.getBoundingClientRect();
+        if (caretRect.top === 0 && caretRect.height === 0) {
+          const el =
+            range.startContainer.nodeType === Node.TEXT_NODE
+              ? range.startContainer.parentElement
+              : (range.startContainer as HTMLElement);
+          if (el) caretRect = el.getBoundingClientRect();
+        }
+        if (caretRect.height > 0) {
+          const cRect = container.getBoundingClientRect();
+          const newCaretDocX = container.scrollLeft + (caretRect.left - cRect.left) + caretRect.width / 2;
+          const newCaretDocY = container.scrollTop + (caretRect.top - cRect.top) + caretRect.height / 2;
+          const oldCaretDocX = prev.contentWidth / 2 + (newCaretDocX - contentWidth / 2) / scaleRatio;
+          const oldCaretDocY = prev.pad + (newCaretDocY - pad) / scaleRatio;
+          const oldCaretVpX = oldCaretDocX - oldScrollLeft;
+          const oldCaretVpY = oldCaretDocY - oldScrollTop;
+          if (oldCaretVpX >= -8 && oldCaretVpX <= vpW + 8 && oldCaretVpY >= -8 && oldCaretVpY <= vpH + 8) {
+            vpX = Math.max(0, Math.min(vpW, oldCaretVpX));
+            vpY = Math.max(0, Math.min(vpH, oldCaretVpY));
+          }
+        }
+      }
+    }
+
+    const newDocX = contentWidth / 2 + ((oldScrollLeft + vpX) - prev.contentWidth / 2) * scaleRatio;
+    const newDocY = pad + ((oldScrollTop + vpY) - prev.pad) * scaleRatio;
+
+    const maxLeft = Math.max(0, container.scrollWidth - vpW);
+    const maxTop = Math.max(0, container.scrollHeight - vpH);
+    const clampedLeft = Math.min(maxLeft, Math.max(0, newDocX - (vpX + panX)));
+    const clampedTop = Math.min(maxTop, Math.max(0, newDocY - (vpY + panY)));
+
+    container.scrollLeft = clampedLeft;
+    container.scrollTop = clampedTop;
+    lastKnownScrollRef.current = { left: clampedLeft, top: clampedTop };
+    prevCommittedWebRef.current = current;
+  }, [scale, viewportWidth, scaledWidth, pad]);
+
   return (
     <div 
       ref={containerRef}
       className="flex-1 w-full h-full min-w-0 min-h-0 overflow-auto bg-slate-100 dark:bg-slate-900 relative touch-pan-x touch-pan-y"
       onClick={onPageClick}
+      onScroll={(e) => {
+        lastKnownScrollRef.current = { left: e.currentTarget.scrollLeft, top: e.currentTarget.scrollTop };
+      }}
       style={{ overflow: 'auto' }}
     >
       <div

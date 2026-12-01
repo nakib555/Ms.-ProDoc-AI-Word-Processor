@@ -28,7 +28,7 @@ import { IdentityExtension } from '../components/editor/extensions/IdentityExten
 import { CommentExtension } from '../components/editor/extensions/CommentExtension';
 import { FootnoteReferenceExtension } from '../components/editor/extensions/FootnoteReferenceExtension';
 import { EndnoteReferenceExtension } from '../components/editor/extensions/EndnoteReferenceExtension';
-import { createWordTableHTML, focusInsertedTableFirstCell } from '../utils/tableUtils';
+import { createWordTableHTML, ensureEditorHasBlock, focusInsertedTableFirstCell } from '../utils/tableUtils';
 import {
   SmartArtConfig,
   createSmartArtHTML,
@@ -583,6 +583,8 @@ export interface EditorContextType {
 
   // SmartArt
   activeSmartArt: SmartArtConfig | null;
+  activeSmartArtNodeId: string | null;
+  setActiveSmartArtNodeId: React.Dispatch<React.SetStateAction<string | null>>;
   showSmartArtDialog: boolean;
   smartArtDialogMode: 'create' | 'edit';
   openSmartArtDialog: (mode?: 'create' | 'edit') => void;
@@ -590,6 +592,7 @@ export interface EditorContextType {
   selectSmartArtElement: (el: HTMLElement | null) => void;
   applySmartArtConfig: (nextConfig: SmartArtConfig, mode?: 'update' | 'insert') => void;
   convertActiveSmartArt: (target: 'text' | 'shapes') => void;
+  deleteActiveSmartArt: () => void;
 
   // Shapes (MS Word Shape Format)
   activeShape: ShapeInstanceConfig | null;
@@ -602,13 +605,31 @@ export interface EditorContextType {
 export const EditorContext = createContext<EditorContextType | undefined>(undefined);
 
 export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const lastEditorRangeRef = useRef<Range | null>(null);
+
   useEffect(() => {
     try {
       document.execCommand('enableObjectResizing', false, 'false');
       document.execCommand('enableInlineTableEditing', false, 'false');
-    } catch (e) {
+    } catch (_e) {
       // Ignored if not supported
     }
+
+    const trackEditorSelection = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return;
+      const range = sel.getRangeAt(0);
+      const anchorEl =
+        range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer.parentElement;
+      if (anchorEl?.closest('.prodoc-editor') && !anchorEl.closest('.prodoc-shape[contenteditable="false"]')) {
+        lastEditorRangeRef.current = range.cloneRange();
+      }
+    };
+
+    document.addEventListener('selectionchange', trackEditorSelection);
+    return () => document.removeEventListener('selectionchange', trackEditorSelection);
   }, []);
 
   const [documentTitle, setDocumentTitle] = useState("National Technical Examination - IT Support & Systems Engineering Study Guide");
@@ -686,6 +707,10 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const [currentPage, setCurrentPage] = useState(1);
+  const currentPageRef = useRef(1);
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
   const [totalPages, setTotalPages] = useState(1);
   const [pageJumpTarget, setPageJumpTarget] = useState<{ page: number; behavior: 'smooth' | 'auto'; seq: number } | null>(null);
 
@@ -1161,10 +1186,44 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [applyHistoryEntry]);
 
+  const resolveTargetEditor = useCallback((): HTMLDivElement | null => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && sel.anchorNode) {
+      const anchorEl =
+        sel.anchorNode instanceof HTMLElement
+          ? sel.anchorNode
+          : sel.anchorNode.parentElement;
+      const selEditor = anchorEl?.closest('.prodoc-editor[contenteditable="true"]') as HTMLDivElement | null;
+      if (selEditor && selEditor.isConnected) {
+        editorRef.current = selEditor;
+        return selEditor;
+      }
+    }
+    if (editorRef.current && editorRef.current.isConnected && editorRef.current.isContentEditable) {
+      return editorRef.current;
+    }
+    const byPageId = document.getElementById(
+      `prodoc-editor-${currentPageRef.current}`
+    ) as HTMLDivElement | null;
+    if (byPageId && byPageId.isConnected && byPageId.isContentEditable) {
+      editorRef.current = byPageId;
+      return byPageId;
+    }
+    const firstEditable = document.querySelector<HTMLDivElement>(
+      '.prodoc-editor[contenteditable="true"]'
+    );
+    if (firstEditable && firstEditable.isConnected) {
+      editorRef.current = firstEditable;
+      return firstEditable;
+    }
+    return null;
+  }, []);
+
   const applyAdvancedStyle = useCallback((styles: React.CSSProperties) => {
     historyEngineRef.current.flush();
-    if (editorRef.current && document.activeElement !== editorRef.current && !editorRef.current.contains(document.activeElement)) {
-      editorRef.current.focus();
+    const targetEditor = resolveTargetEditor();
+    if (targetEditor && document.activeElement !== targetEditor && !targetEditor.contains(document.activeElement)) {
+      targetEditor.focus({ preventScroll: true });
     }
 
     if (styles.fontFamily) {
@@ -1217,11 +1276,11 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    if (editorRef.current) {
-      editorRef.current.dataset.commitImmediate = 'true';
-      editorRef.current.dispatchEvent(new Event('input', { bubbles: true }));
+    if (targetEditor) {
+      targetEditor.dataset.commitImmediate = 'true';
+      targetEditor.dispatchEvent(new Event('input', { bubbles: true }));
     }
-  }, []);
+  }, [resolveTargetEditor]);
 
   const applyFormatPainterToSelection = useCallback(() => {
     const captured = formatPainterStylesRef.current;
@@ -1249,6 +1308,35 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setFormatPainterStyles(null);
     return true;
   }, [applyAdvancedStyle]);
+
+  const [activeShape, setActiveShape] = useState<ShapeInstanceConfig | null>(null);
+  const activeShapeElementRef = useRef<HTMLElement | null>(null);
+
+  const selectShapeElement = useCallback((el: HTMLElement | null) => {
+    document.querySelectorAll('.prodoc-shape[data-selected="true"]').forEach((node) => {
+      if (node !== el) node.removeAttribute('data-selected');
+    });
+
+    if (!el) {
+      activeShapeElementRef.current = null;
+      setActiveShape(null);
+      return;
+    }
+
+    const host = el.closest('.prodoc-shape') as HTMLElement | null;
+    if (!host) {
+      activeShapeElementRef.current = null;
+      setActiveShape(null);
+      return;
+    }
+
+    const parsed = parseShapeFromElement(host);
+    if (!parsed) return;
+    host.setAttribute('data-selected', 'true');
+    activeShapeElementRef.current = host;
+    setActiveShape(parsed);
+    setActiveElementType('shape');
+  }, []);
 
   const executeCommand = useCallback((command: string, value?: string) => {
     if (command === 'undo') {
@@ -1312,9 +1400,32 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    // Focus the editorRef if it's not already focused
-    if (editorRef.current && document.activeElement !== editorRef.current && !editorRef.current.contains(document.activeElement)) {
-      editorRef.current.focus();
+    const targetEditor = resolveTargetEditor();
+
+    // Focus targetEditor and guarantee a live Range inside it (crucial on mobile after bottom-sheet blur)
+    if (targetEditor) {
+      if (document.activeElement !== targetEditor && !targetEditor.contains(document.activeElement)) {
+        targetEditor.focus({ preventScroll: true });
+      }
+      const sel = window.getSelection();
+      if (sel && (sel.rangeCount === 0 || !targetEditor.contains(sel.anchorNode))) {
+        const saved = lastEditorRangeRef.current;
+        if (saved && saved.startContainer.isConnected && targetEditor.contains(saved.startContainer)) {
+          sel.removeAllRanges();
+          sel.addRange(saved.cloneRange());
+        } else {
+          const fallbackRange = document.createRange();
+          const lastEditableBlock = targetEditor.querySelector('p:last-of-type, div:last-of-type, li:last-of-type');
+          if (lastEditableBlock && targetEditor.contains(lastEditableBlock)) {
+            fallbackRange.selectNodeContents(lastEditableBlock);
+          } else {
+            fallbackRange.selectNodeContents(targetEditor);
+          }
+          fallbackRange.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(fallbackRange);
+        }
+      }
     }
 
     switch (command) {
@@ -1352,15 +1463,40 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           nativeCommandExecuted = true;
 
           setTimeout(() => {
-            focusInsertedTableFirstCell(editorRef.current);
+            focusInsertedTableFirstCell(targetEditor || editorRef.current);
             window.dispatchEvent(new CustomEvent('prodoc:switchTab', { detail: RibbonTab.TABLE_DESIGN }));
           }, 80);
         }
         break;
-      case 'insertHTML':
-        document.execCommand('insertHTML', false, value!);
+      case 'insertHTML': {
+        const execOk = document.execCommand('insertHTML', false, value!);
+        if (!execOk && targetEditor && value) {
+          const sel = window.getSelection();
+          const currentRange = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+          const targetRange =
+            currentRange && targetEditor.contains(currentRange.startContainer)
+              ? currentRange
+              : (() => {
+                  const r = document.createRange();
+                  r.selectNodeContents(targetEditor);
+                  r.collapse(false);
+                  return r;
+                })();
+          targetRange.deleteContents();
+          const frag = targetRange.createContextualFragment(value);
+          const lastInsertedNode = frag.lastChild;
+          targetRange.insertNode(frag);
+          if (lastInsertedNode && sel) {
+            const after = document.createRange();
+            after.setStartAfter(lastInsertedNode);
+            after.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(after);
+          }
+        }
         nativeCommandExecuted = true;
         break;
+      }
       case 'insertText': document.execCommand('insertText', false, value!); nativeCommandExecuted = true; break;
       case 'selectAll': document.execCommand('selectAll'); nativeCommandExecuted = true; break;
       case 'removeFormat': {
@@ -1415,11 +1551,44 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         console.warn(`Command ${command} not implemented`);
     }
 
-    if (nativeCommandExecuted && editorRef.current) {
-      editorRef.current.dataset.commitImmediate = 'true';
-      editorRef.current.dispatchEvent(new Event('input', { bubbles: true }));
+    if (nativeCommandExecuted && targetEditor) {
+      targetEditor.dataset.commitImmediate = 'true';
+      targetEditor.dispatchEvent(new Event('input', { bubbles: true }));
     }
-  }, [undo, redo, manualSave, editorRef, showToast]);
+
+    if (command === 'insertHTML' && value && value.includes('data-shape-id=')) {
+      const selectInsertedShape = () => {
+        try {
+          const sel = window.getSelection();
+          const anchor = sel && sel.rangeCount > 0 ? sel.anchorNode : null;
+          const anchorEl = anchor instanceof HTMLElement ? anchor : (anchor ? anchor.parentElement : null);
+          let prevNode: Node | null = null;
+          if (anchor) {
+            prevNode = anchor.nodeType === Node.TEXT_NODE
+              ? anchor.previousSibling
+              : (anchorEl ? anchorEl.previousElementSibling : null);
+          }
+          let inserted: HTMLElement | null =
+            prevNode instanceof HTMLElement && prevNode.classList.contains('prodoc-shape')
+              ? prevNode
+              : ((anchorEl?.closest?.('.prodoc-shape') as HTMLElement | null) ?? null);
+          const hostEditor = targetEditor || editorRef.current;
+          if (!inserted && hostEditor) {
+            const allShapes = hostEditor.querySelectorAll<HTMLElement>('.prodoc-shape[data-shape-id]');
+            if (allShapes.length > 0) inserted = allShapes[allShapes.length - 1];
+          }
+          if (inserted) {
+            selectShapeElement(inserted);
+          }
+        } catch (_err) {
+          // ignore transient DOM selection edges
+        }
+      };
+      selectInsertedShape();
+      requestAnimationFrame(selectInsertedShape);
+      setTimeout(selectInsertedShape, 60);
+    }
+  }, [undo, redo, manualSave, resolveTargetEditor, showToast, selectShapeElement]);
 
   const applyBlockStyle = useCallback((styles: React.CSSProperties) => {
     historyEngineRef.current.flush();
@@ -1837,33 +2006,49 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [setContent, setPageConfig, setDocumentTitle]);
 
   const [activeSmartArt, setActiveSmartArt] = useState<SmartArtConfig | null>(null);
+  const [activeSmartArtNodeId, setActiveSmartArtNodeId] = useState<string | null>(null);
   const activeSmartArtElementRef = useRef<HTMLElement | null>(null);
   const [showSmartArtDialog, setShowSmartArtDialog] = useState(false);
   const [smartArtDialogMode, setSmartArtDialogMode] = useState<'create' | 'edit'>('create');
 
+  useEffect(() => {
+    document.querySelectorAll('.prodoc-smartart-node[data-node-selected="true"]').forEach((n) => {
+      n.removeAttribute('data-node-selected');
+    });
+    if (!activeSmartArt || !activeSmartArtNodeId) return;
+    const host =
+      activeSmartArtElementRef.current && activeSmartArtElementRef.current.isConnected
+        ? activeSmartArtElementRef.current
+        : document.querySelector<HTMLElement>(`.prodoc-smartart[data-smartart-id="${activeSmartArt.id}"]`);
+    const targetNode = host?.querySelector<HTMLElement>(`.prodoc-smartart-node[data-node-id="${activeSmartArtNodeId}"]`);
+    targetNode?.setAttribute('data-node-selected', 'true');
+  }, [activeSmartArt, activeSmartArtNodeId]);
+
   const selectSmartArtElement = useCallback((el: HTMLElement | null) => {
+    const host = el ? (el.closest('.prodoc-smartart') as HTMLElement | null) : null;
     document.querySelectorAll('.prodoc-smartart[data-selected="true"]').forEach((node) => {
-      if (node !== el) node.removeAttribute('data-selected');
+      if (node !== host) node.removeAttribute('data-selected');
     });
 
-    if (!el) {
+    if (!el || !host) {
+      document.querySelectorAll('.prodoc-smartart-node[data-node-selected="true"]').forEach((n) => {
+        n.removeAttribute('data-node-selected');
+      });
       activeSmartArtElementRef.current = null;
       setActiveSmartArt(null);
-      return;
-    }
-
-    const host = el.closest('.prodoc-smartart') as HTMLElement | null;
-    if (!host) {
-      activeSmartArtElementRef.current = null;
-      setActiveSmartArt(null);
+      setActiveSmartArtNodeId(null);
       return;
     }
 
     const parsed = parseSmartArtFromElement(host);
     if (!parsed) return;
+    const isSameHost = activeSmartArtElementRef.current === host;
     host.setAttribute('data-selected', 'true');
     activeSmartArtElementRef.current = host;
+    const clickedNodeEl = el.closest?.('.prodoc-smartart-node[data-node-id]') as HTMLElement | null;
+    const clickedId = clickedNodeEl?.getAttribute('data-node-id') || null;
     setActiveSmartArt(parsed);
+    setActiveSmartArtNodeId((prev) => clickedId || (isSameHost ? prev : null) || parsed.nodes[0]?.id || null);
     setActiveElementType('smartart');
   }, []);
 
@@ -1904,14 +2089,18 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Insert new SmartArt at current editor caret or active editorRef
     const html = createSmartArtHTML(nextConfig);
     executeCommand('insertHTML', html);
-    setActiveSmartArt(nextConfig);
-    setActiveElementType('smartart');
-    requestAnimationFrame(() => {
+    const selectInsertedSmartArt = () => {
       const inserted = document.querySelector<HTMLElement>(`.prodoc-smartart[data-smartart-id="${nextConfig.id}"]`);
       if (inserted) {
         selectSmartArtElement(inserted);
+      } else {
+        setActiveSmartArt(nextConfig);
+        setActiveElementType('smartart');
       }
-    });
+    };
+    selectInsertedSmartArt();
+    requestAnimationFrame(selectInsertedSmartArt);
+    setTimeout(selectInsertedSmartArt, 60);
   }, [activeSmartArt?.id, executeCommand, selectSmartArtElement]);
 
   const convertActiveSmartArt = useCallback((target: 'text' | 'shapes') => {
@@ -1931,6 +2120,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     host.replaceWith(frag);
     activeSmartArtElementRef.current = null;
     setActiveSmartArt(null);
+    setActiveSmartArtNodeId(null);
     setActiveElementType('text');
     if (editorHost) {
       editorHost.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1938,34 +2128,26 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     showToast(target === 'text' ? 'Converted SmartArt to bulleted outline.' : 'Converted SmartArt to standalone vector shapes.', 'success');
   }, [activeSmartArt, showToast]);
 
-  const [activeShape, setActiveShape] = useState<ShapeInstanceConfig | null>(null);
-  const activeShapeElementRef = useRef<HTMLElement | null>(null);
-
-  const selectShapeElement = useCallback((el: HTMLElement | null) => {
-    document.querySelectorAll('.prodoc-shape[data-selected="true"]').forEach((node) => {
-      if (node !== el) node.removeAttribute('data-selected');
-    });
-
-    if (!el) {
-      activeShapeElementRef.current = null;
-      setActiveShape(null);
-      return;
+  const deleteActiveSmartArt = useCallback(() => {
+    let host = activeSmartArtElementRef.current;
+    if (!host || !host.isConnected) {
+      host = document.querySelector<HTMLElement>('.prodoc-smartart[data-selected="true"]');
     }
-
-    const host = el.closest('.prodoc-shape') as HTMLElement | null;
-    if (!host) {
-      activeShapeElementRef.current = null;
-      setActiveShape(null);
-      return;
+    if (!host || !host.isConnected) return;
+    const editorHost = host.closest('.prodoc-editor') as HTMLElement | null;
+    host.remove();
+    ensureEditorHasBlock(editorHost);
+    activeSmartArtElementRef.current = null;
+    setActiveSmartArt(null);
+    setActiveSmartArtNodeId(null);
+    setActiveElementType('text');
+    if (editorHost) {
+      editorHost.dataset.commitImmediate = 'true';
+      editorHost.dispatchEvent(new Event('input', { bubbles: true }));
     }
-
-    const parsed = parseShapeFromElement(host);
-    if (!parsed) return;
-    host.setAttribute('data-selected', 'true');
-    activeShapeElementRef.current = host;
-    setActiveShape(parsed);
-    setActiveElementType('shape');
   }, []);
+
+
 
   const updateActiveShape = useCallback(
     (updater: Partial<ShapeInstanceConfig> | ((prev: ShapeInstanceConfig) => ShapeInstanceConfig)) => {
@@ -2160,6 +2342,8 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     pasteProgress,
     setPasteProgress,
     activeSmartArt,
+    activeSmartArtNodeId,
+    setActiveSmartArtNodeId,
     showSmartArtDialog,
     smartArtDialogMode,
     openSmartArtDialog,
@@ -2167,6 +2351,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     selectSmartArtElement,
     applySmartArtConfig,
     convertActiveSmartArt,
+    deleteActiveSmartArt,
     activeShape,
     selectShapeElement,
     updateActiveShape,
@@ -2265,6 +2450,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setShowNotes,
     pasteProgress,
     activeSmartArt,
+    activeSmartArtNodeId,
     showSmartArtDialog,
     smartArtDialogMode,
     openSmartArtDialog,
@@ -2272,6 +2458,7 @@ export const EditorProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     selectSmartArtElement,
     applySmartArtConfig,
     convertActiveSmartArt,
+    deleteActiveSmartArt,
     activeShape,
     selectShapeElement,
     updateActiveShape,

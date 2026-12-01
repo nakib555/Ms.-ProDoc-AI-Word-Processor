@@ -238,6 +238,7 @@
   overflow: hidden;
   table-layout: fixed;
   width: 100%;
+  max-width: 100%;
 }
 
 /* Lock table and cell width during selection or active formula interaction modes */
@@ -1067,6 +1068,17 @@ html, body, #root {
   opacity: 1;
 }
 
+.prodoc-smartart-node {
+  cursor: pointer;
+  transition: opacity 0.15s ease, filter 0.15s ease;
+}
+
+.prodoc-smartart-node[data-node-selected="true"] {
+  filter: drop-shadow(0 0 5px rgba(79, 70, 229, 0.72));
+  outline: 1.5px dashed #4f46e5;
+  outline-offset: 2px;
+}
+
 .prodoc-shape {
   position: relative;
   border-radius: 4px;
@@ -1092,7 +1104,8 @@ html, body, #root {
   pointer-events: none;
 }
 
-.prodoc-shape-text:empty {
+.prodoc-shape-text:empty,
+.prodoc-shape:not([data-editing-text="true"]) .prodoc-shape-text {
   pointer-events: none;
 }
 
@@ -1118,6 +1131,10 @@ html, body, #root {
   }
   .prodoc-smartart-edit-hint {
     display: none !important;
+  }
+  .prodoc-smartart-node[data-node-selected="true"] {
+    outline: none !important;
+    filter: none !important;
   }
   .prodoc-shape:not(.prodoc-textbox):hover,
   .prodoc-shape[data-selected="true"] {

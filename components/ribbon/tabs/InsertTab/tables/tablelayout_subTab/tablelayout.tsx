@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { RibbonSection } from '../../../../common/RibbonSection';
 import { RibbonButton } from '../../../../common/RibbonButton';
 import { MenuPortal } from '../../../../common/MenuPortal';
@@ -79,17 +79,28 @@ export const TableLayoutTab: React.FC = () => {
   const [sortExcludeHeader, setSortExcludeHeader] = useState(true);
   const [sortType, setSortType] = useState<'auto' | 'text' | 'number' | 'date'>('auto');
 
+  const lastValidCellRef = useRef<HTMLTableCellElement | null>(null);
+
   const getCurrentCell = (): HTMLTableCellElement | null => {
     const selection = window.getSelection();
     if (selection && selection.rangeCount > 0) {
       const anchor = selection.anchorNode;
       const el = anchor?.nodeType === Node.ELEMENT_NODE ? (anchor as HTMLElement) : anchor?.parentElement;
       const cell = el?.closest('td, th') as HTMLTableCellElement | null;
-      if (cell) return cell;
+      if (cell) {
+        lastValidCellRef.current = cell;
+        return cell;
+      }
     }
     if (typeof document !== 'undefined') {
       const selected = document.querySelector('.prodoc-editor td.selectedCell, .prodoc-editor th.selectedCell') as HTMLTableCellElement | null;
-      if (selected) return selected;
+      if (selected) {
+        lastValidCellRef.current = selected;
+        return selected;
+      }
+    }
+    if (lastValidCellRef.current && lastValidCellRef.current.isConnected) {
+      return lastValidCellRef.current;
     }
     return null;
   };
@@ -132,6 +143,7 @@ export const TableLayoutTab: React.FC = () => {
     const handleSelectionChange = () => {
       const cell = getCurrentCell();
       if (!cell) return;
+      lastValidCellRef.current = cell;
       const w = cell.offsetWidth;
       const row = cell.closest('tr') as HTMLElement | null;
       const h = row?.offsetHeight || cell.offsetHeight;
@@ -142,8 +154,15 @@ export const TableLayoutTab: React.FC = () => {
         setRepeatHeaderOn(tbl.getAttribute('data-repeat-header') === 'true');
       }
     };
+    handleSelectionChange();
     document.addEventListener('selectionchange', handleSelectionChange);
-    return () => document.removeEventListener('selectionchange', handleSelectionChange);
+    document.addEventListener('pointerup', handleSelectionChange);
+    document.addEventListener('keyup', handleSelectionChange);
+    return () => {
+      document.removeEventListener('selectionchange', handleSelectionChange);
+      document.removeEventListener('pointerup', handleSelectionChange);
+      document.removeEventListener('keyup', handleSelectionChange);
+    };
   }, []);
 
   // Sync draw/eraser mode globally with EditorPage & Insert->Table->Draw Table

@@ -42,7 +42,12 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
     };
     updateRect();
     window.addEventListener('resize', updateRect);
-    return () => window.removeEventListener('resize', updateRect);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateRect) : null;
+    observer?.observe(target);
+    return () => {
+      window.removeEventListener('resize', updateRect);
+      observer?.disconnect();
+    };
   }, [target, container, scale, isResizing]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, direction: string) => {
@@ -90,12 +95,14 @@ export const ResizerOverlay: React.FC<ResizerOverlayProps> = ({
           ? Math.max(20, finalWidth / aspectRatio)
           : Math.max(20, newHeight);
 
+      const isSmartArt = target.classList.contains('prodoc-smartart');
       target.style.width = `${Math.round(finalWidth)}px`;
-      target.style.height = `${Math.round(finalHeight)}px`;
+      target.style.height = isSmartArt ? 'auto' : `${Math.round(finalHeight)}px`;
+      const computedH = isSmartArt ? (target.getBoundingClientRect().height / scale) || finalHeight : finalHeight;
       setRect((prev) => ({
         ...prev,
         width: finalWidth,
-        height: finalHeight,
+        height: computedH,
       }));
     };
 

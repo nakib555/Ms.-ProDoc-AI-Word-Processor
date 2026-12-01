@@ -26,9 +26,12 @@ import {
 export const SmartArtDesignTab: React.FC = () => {
   const {
     activeSmartArt,
+    activeSmartArtNodeId,
+    setActiveSmartArtNodeId,
     applySmartArtConfig,
     openSmartArtDialog,
     convertActiveSmartArt,
+    deleteActiveSmartArt,
   } = useEditor();
 
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
@@ -63,11 +66,25 @@ export const SmartArtDesignTab: React.FC = () => {
 
   const closeMenu = useCallback(() => setActiveMenu(null), []);
 
+  const flattenedNodes = React.useMemo(() => {
+    const out: Array<{ id: string; label: string }> = [];
+    const walk = (list: NonNullable<typeof activeSmartArt>['nodes'], prefix = '') => {
+      list.forEach((n) => {
+        out.push({ id: n.id, label: `${prefix}${n.text || 'Untitled Shape'}` });
+        if (n.children && n.children.length > 0) {
+          walk(n.children, `${prefix}↳ `);
+        }
+      });
+    };
+    if (activeSmartArt?.nodes) walk(activeSmartArt.nodes);
+    return out;
+  }, [activeSmartArt]);
+
   const firstNodeId = activeSmartArt?.nodes?.[0]?.id ?? null;
-  const lastNodeId =
-    activeSmartArt && activeSmartArt.nodes.length > 0
-      ? activeSmartArt.nodes[activeSmartArt.nodes.length - 1].id
-      : null;
+  const targetNodeId =
+    activeSmartArtNodeId && flattenedNodes.some((n) => n.id === activeSmartArtNodeId)
+      ? activeSmartArtNodeId
+      : firstNodeId;
 
   const categoryLayouts = activeSmartArt
     ? SMARTART_LAYOUTS.filter((l) => l.category === activeSmartArt.category)
@@ -128,7 +145,7 @@ export const SmartArtDesignTab: React.FC = () => {
                       runMutation(() => {
                         if (!activeSmartArt) return;
                         applySmartArtConfig(
-                          addSmartArtNode(activeSmartArt, lastNodeId || firstNodeId, opt.pos),
+                          addSmartArtNode(activeSmartArt, targetNodeId, opt.pos),
                           'update'
                         );
                       });
@@ -161,12 +178,12 @@ export const SmartArtDesignTab: React.FC = () => {
               onClick={() =>
                 runMutation(() =>
                   activeSmartArt &&
-                  lastNodeId &&
-                  applySmartArtConfig(promoteSmartArtNode(activeSmartArt, lastNodeId), 'update')
+                  targetNodeId &&
+                  applySmartArtConfig(promoteSmartArtNode(activeSmartArt, targetNodeId), 'update')
                 )
               }
               className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Promote last item"
+              title="Promote selected shape"
             >
               <ArrowLeft size={12} /> Promote
             </button>
@@ -175,12 +192,12 @@ export const SmartArtDesignTab: React.FC = () => {
               onClick={() =>
                 runMutation(() =>
                   activeSmartArt &&
-                  lastNodeId &&
-                  applySmartArtConfig(moveSmartArtNode(activeSmartArt, lastNodeId, 'up'), 'update')
+                  targetNodeId &&
+                  applySmartArtConfig(moveSmartArtNode(activeSmartArt, targetNodeId, 'up'), 'update')
                 )
               }
               className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Move Up"
+              title="Move selected shape up"
             >
               <ArrowUp size={12} /> Move Up
             </button>
@@ -189,12 +206,12 @@ export const SmartArtDesignTab: React.FC = () => {
               onClick={() =>
                 runMutation(() =>
                   activeSmartArt &&
-                  lastNodeId &&
-                  applySmartArtConfig(demoteSmartArtNode(activeSmartArt, lastNodeId), 'update')
+                  targetNodeId &&
+                  applySmartArtConfig(demoteSmartArtNode(activeSmartArt, targetNodeId), 'update')
                 )
               }
               className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Demote last item"
+              title="Demote selected shape"
             >
               <ArrowRight size={12} /> Demote
             </button>
@@ -203,18 +220,34 @@ export const SmartArtDesignTab: React.FC = () => {
               onClick={() =>
                 runMutation(() =>
                   activeSmartArt &&
-                  firstNodeId &&
-                  applySmartArtConfig(moveSmartArtNode(activeSmartArt, firstNodeId, 'down'), 'update')
+                  targetNodeId &&
+                  applySmartArtConfig(moveSmartArtNode(activeSmartArt, targetNodeId, 'down'), 'update')
                 )
               }
               className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              title="Move Down"
+              title="Move selected shape down"
             >
               <ArrowDown size={12} /> Move Down
             </button>
           </div>
 
           <div className="flex flex-col gap-0.5 pl-1">
+            {flattenedNodes.length > 0 && (
+              <select
+                aria-label="Target SmartArt shape"
+                value={targetNodeId || ''}
+                onChange={(e) => setActiveSmartArtNodeId(e.target.value)}
+                onMouseDown={(e) => e.stopPropagation()}
+                title="Target shape for ribbon actions"
+                className="max-w-[116px] px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[10px] font-medium text-slate-700 dark:text-slate-200 outline-none truncate"
+              >
+                {flattenedNodes.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -235,14 +268,15 @@ export const SmartArtDesignTab: React.FC = () => {
               type="button"
               disabled={!activeSmartArt || countAllNodes(activeSmartArt.nodes) <= 1}
               onClick={() =>
-                runMutation(() =>
-                  activeSmartArt &&
-                  lastNodeId &&
-                  applySmartArtConfig(removeSmartArtNode(activeSmartArt, lastNodeId), 'update')
-                )
+                runMutation(() => {
+                  if (!activeSmartArt || !targetNodeId) return;
+                  const updated = removeSmartArtNode(activeSmartArt, targetNodeId);
+                  applySmartArtConfig(updated, 'update');
+                  setActiveSmartArtNodeId(updated.nodes[0]?.id ?? null);
+                })
               }
               className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40"
-              title="Remove Last Shape"
+              title="Remove Selected Shape"
             >
               <Trash2 size={12} /> Delete Shape
             </button>
@@ -423,6 +457,15 @@ export const SmartArtDesignTab: React.FC = () => {
               title="Convert SmartArt to Standalone Shapes"
             >
               <Shapes size={12} /> Convert to Shapes
+            </button>
+            <button
+              type="button"
+              disabled={!activeSmartArt}
+              onClick={deleteActiveSmartArt}
+              className="flex items-center gap-1.5 px-2 py-1 rounded text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40 whitespace-nowrap"
+              title="Delete Entire SmartArt Graphic"
+            >
+              <Trash2 size={12} /> Delete Graphic
             </button>
           </div>
         </div>

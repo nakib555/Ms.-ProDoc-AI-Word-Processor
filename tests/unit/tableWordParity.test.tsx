@@ -10,11 +10,15 @@ import {
   createWordTableHTML,
   cycleTableTextDirection,
   deleteTableCellsWithShift,
+  deleteTableColumn,
+  deleteTableRow,
   evaluateWordPositionalFormula,
   getAdjacentRowCellInColumn,
+  insertTableColumn,
   moveTableRow,
   parseClipboardTableMatrix,
   pasteMatrixIntoTable,
+  placeCaretInTableCell,
   recalculateTableFormulas,
   selectTableCellsRect,
   sortTableRows,
@@ -231,6 +235,116 @@ describe('MS Word Table Parity Utilities', () => {
     expect(table.rows[1].cells[1].textContent).toBe('X1');
     expect(table.rows[2].cells[3].textContent).toBe('Z2');
     table.remove();
+  });
+
+  it('placeCaretInTableCell collapses caret at cell start and end without selecting whole text', () => {
+    const { table } = createTable(`
+      <table><tbody><tr><td>Hello Word</td><td></td></tr></tbody></table>
+    `);
+    document.body.appendChild(table);
+    const cell = table.rows[0].cells[0];
+
+    placeCaretInTableCell(cell, 'start', false);
+    let sel = window.getSelection()!;
+    expect(sel.rangeCount).toBe(1);
+    expect(sel.isCollapsed).toBe(true);
+    expect(sel.getRangeAt(0).startOffset).toBe(0);
+
+    placeCaretInTableCell(cell, 'end', false);
+    sel = window.getSelection()!;
+    expect(sel.isCollapsed).toBe(true);
+    expect(sel.getRangeAt(0).startOffset).toBe('Hello Word'.length);
+
+    placeCaretInTableCell(table.rows[0].cells[1], 'start', false);
+    sel = window.getSelection()!;
+    expect(sel.isCollapsed).toBe(true);
+    table.remove();
+  });
+
+  it('deleteTableRow migrates and adjusts rowSpan > 1 cleanly when deleting origin or inner rows', () => {
+    const { root, table } = createTable(`
+      <table><tbody>
+        <tr><td rowspan="3">SpanCell</td><td>R0C1</td></tr>
+        <tr><td>R1C1</td></tr>
+        <tr><td>R2C1</td></tr>
+      </tbody></table>
+    `);
+    // Delete origin row (row 0) -> SpanCell should migrate into row 1 with rowSpan=2
+    const res1 = deleteTableRow(table, table.rows[0].cells[1]);
+    expect(res1.tableRemoved).toBe(false);
+    expect(table.rows.length).toBe(2);
+    expect(table.rows[0].cells[0].textContent).toBe('SpanCell');
+    expect(table.rows[0].cells[0].rowSpan).toBe(2);
+    expect(table.rows[0].cells[1].textContent).toBe('R1C1');
+
+    // Delete remaining rows removes table and keeps editor block safe
+    deleteTableRow(table, table.rows[0].cells[1]);
+    const res2 = deleteTableRow(table, table.rows[0].cells[0]);
+    expect(res2.tableRemoved).toBe(true);
+    expect(root.querySelector('table')).toBeNull();
+    expect(root.querySelector('p')).toBeTruthy();
+  });
+
+  it('deleteTableColumn removes multiple selected logical columns and cleans up whole table when all columns deleted', () => {
+    const { root, table } = createTable(`
+      <table style="table-layout:fixed;width:100%"><tbody>
+        <tr><td style="width:33.33%">A1</td><td style="width:33.33%">B1</td><td style="width:33.33%">C1</td></tr>
+        <tr><td>A2</td><td>B2</td><td>C2</td></tr>
+      </tbody></table>
+    `);
+    selectTableCellsRect(table, table.rows[0].cells[0], table.rows[0].cells[1]);
+    const res = deleteTableColumn(table, table.rows[0].cells[0]);
+    expect(res.tableRemoved).toBe(false);
+    expect(table.rows[0].cells.length).toBe(1);
+    expect(table.rows[0].cells[0].textContent).toBe('C1');
+
+    // Deleting last remaining column removes the table cleanly
+    const resAll = deleteTableColumn(table, table.rows[0].cells[0]);
+    expect(resAll.tableRemoved).toBe(true);
+    expect(root.querySelector('table')).toBeNull();
+    expect(root.querySelector('p')).toBeTruthy();
+  });
+
+  it('insertTableColumn rebalances fixed pixel column widths without overflow', () => {
+    const { table } = createTable(`
+      <table style="table-layout:fixed"><tbody>
+        <tr><td style="width:200px">A</td><td style="width:200px">B</td></tr>
+        <tr><td>A2</td><td>B2</td></tr>
+      </tbody></table>
+    `);
+    insertTableColumn(table, table.rows[0].cells[0], 'right');
+    expect(table.rows[0].cells.length).toBe(3);
+    const totalPx = Array.from(table.rows[0].cells).reduce(
+      (sum, c) => sum + (parseFloat(c.style.width) || 0),
+      0
+    );
+    expect(totalPx).toBeLessThanOrEqual(410);
+    expect(totalPx).toBeGreaterThanOrEqual(380);
+  });
+
+  it('applyTableDesignOptions respects preserveCustomBorders flag around applyTableBorders', () => {
+    const { table } = createTable(createWordTableHTML(2, 2, { themeKey: 'slate' }));
+    applyTableBorders(table, 'outside', '3px solid rgb(220, 38, 38)', [table.rows[0].cells[0]]);
+    expect(table.rows[0].cells[0].getAttribute('data-custom-border')).toBe('true');
+
+    // Default / preserveCustomBorders: true keeps custom border intact when toggling options
+    applyTableDesignOptions(
+      table,
+      { headerRow: true, firstColumn: false, totalRow: false, lastColumn: false, bandedRows: true, bandedCols: false },
+      'blue',
+      { preserveCustomBorders: true }
+    );
+    expect(table.rows[0].cells[0].getAttribute('data-custom-border')).toBe('true');
+    expect(table.rows[0].cells[0].style.borderTop).toContain('3px solid');
+
+    // preserveCustomBorders: false resets custom border when applying a new table style preset
+    applyTableDesignOptions(
+      table,
+      { headerRow: true, firstColumn: false, totalRow: false, lastColumn: false, bandedRows: true, bandedCols: false },
+      'emerald',
+      { preserveCustomBorders: false }
+    );
+    expect(table.rows[0].cells[0].getAttribute('data-custom-border')).toBeNull();
   });
 });
 

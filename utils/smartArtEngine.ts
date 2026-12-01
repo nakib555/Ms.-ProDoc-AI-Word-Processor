@@ -763,6 +763,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const row = Math.floor(idx / cols);
         const x = padX + col * (cellW + gap);
         const y = padY + row * (cellH + gap);
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += drawShapeBox(x, y, cellW, cellH, 12, idx);
         body += renderSvgTextBlock(
           x + cellW / 2,
@@ -775,6 +776,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           compact ? 12 : 14,
           11
         );
+        body += `</g>`;
       });
       break;
     }
@@ -791,6 +793,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const x = pad + idx * (cardW + gap);
         const y = pad;
         const hex = colorAt(idx);
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += `<rect x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="12" fill="${mixColor(hex, '#ffffff', 0.91)}" stroke="${mixColor(hex, '#cbd5e1', 0.45)}" stroke-width="1.2" ${getFilterAttr()}/>`;
         body += drawShapeBox(x, y, cardW, 46, 12, idx);
         body += `<rect x="${x}" y="${y + 34}" width="${cardW}" height="12" fill="${getFill(idx)}" />`;
@@ -814,6 +817,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           body += `<circle cx="${x + 16}" cy="${by - 3}" r="3" fill="${hex}" />`;
           body += `<text x="${x + 25}" y="${by}" fill="#1e293b" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="500">${escapeXml(wrapLines(b, Math.max(11, Math.floor(cardW / 8.5)), 1)[0])}</text>`;
         });
+        body += `</g>`;
       });
       break;
     }
@@ -835,6 +839,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const cardW = W - padX * 2 - leftW - 10;
         const badgeX = rtl ? W - padX - leftW : padX;
 
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += drawShapeBox(badgeX, y, leftW, rowH, 10, idx);
         if (isRibbon) {
           body += renderSvgTextBlock(
@@ -863,6 +868,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           13,
           11
         );
+        body += `</g>`;
       });
       break;
     }
@@ -879,6 +885,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
       const boxY = (H - boxH) / 2;
       displayNodes.forEach((n, idx) => {
         const x = padX + idx * (boxW + arrowGap);
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += drawShapeBox(x, boxY, boxW, boxH, 12, idx);
         body += renderSvgTextBlock(
           x + boxW / 2,
@@ -891,6 +898,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           13,
           10.5
         );
+        body += `</g>`;
         if (idx < count - 1) {
           const ax1 = rtl ? x + boxW + arrowGap - 4 : x + boxW + 4;
           const ax2 = rtl ? x + boxW + 4 : x + boxW + arrowGap - 4;
@@ -915,6 +923,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const pts = rtl
           ? `${x + notch},${y} ${x + segW},${y} ${x + segW - notch},${y + segH / 2} ${x + segW},${y + segH} ${x + notch},${y + segH} ${x},${y + segH / 2}`
           : `${x},${y} ${x + segW - notch},${y} ${x + segW},${y + segH / 2} ${x + segW - notch},${y + segH} ${x},${y + segH} ${idx === 0 ? x : x + notch},${y + segH / 2}`;
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         if (styleId === 'inset-3d') {
           const ptsShadow = pts
             .split(' ')
@@ -937,6 +946,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           13,
           10.5
         );
+        body += `</g>`;
       });
       break;
     }
@@ -951,10 +961,12 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
       displayNodes.forEach((n, idx) => {
         const cx = 48 + step * idx + step / 2;
         const hex = colorAt(idx);
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += `<circle cx="${cx}" cy="${yLine}" r="24" fill="${getFill(idx)}" stroke="#ffffff" stroke-width="3" ${getFilterAttr()}/>`;
         body += `<text x="${cx}" y="${yLine + 6}" text-anchor="middle" fill="${getTextColor(idx)}" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="700">${idx + 1}</text>`;
         body += `<rect x="${cx - Math.min(72, step / 2 - 4)}" y="${yLine + 34}" width="${Math.min(144, step - 8)}" height="54" rx="8" fill="${mixColor(hex, '#ffffff', 0.9)}" stroke="${mixColor(hex, '#94a3b8', 0.45)}" />`;
         body += renderSvgTextBlock(cx, yLine + 61, n.text, n.subtext, '#0f172a', '#475569', 14, 12, 10);
+        body += `</g>`;
       });
       break;
     }
@@ -969,8 +981,10 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
       const gap = 22;
       displayNodes.forEach((n, idx) => {
         const y = 16 + idx * (boxH + gap);
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += drawShapeBox(boxX, y, boxW, boxH, 10, idx);
         body += renderSvgTextBlock(boxX + boxW / 2, y + boxH / 2, n.text, n.subtext, getTextColor(idx), getSubColor(idx), 44, 13, 11);
+        body += `</g>`;
         if (idx < count - 1) {
           body += `<line x1="${W / 2}" y1="${y + boxH + 2}" x2="${W / 2}" y2="${y + boxH + gap - 3}" stroke="${palette.connectorColor}" stroke-width="2.2" marker-end="url(#${uid}-arrow)" />`;
         }
@@ -989,8 +1003,10 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const x = padX + idx * (stepW + 12);
         const yFactor = rtl ? idx : count - 1 - idx;
         const y = 26 + (yFactor / Math.max(1, count - 1)) * (H - stepH - 52);
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += drawShapeBox(x, y, stepW, stepH, 10, idx);
         body += renderSvgTextBlock(x + stepW / 2, y + stepH / 2, n.text, n.subtext, getTextColor(idx), getSubColor(idx), Math.max(9, Math.floor(stepW / 8.5)), 12.5, 10);
+        body += `</g>`;
       });
       break;
     }
@@ -1016,8 +1032,10 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const ny = cy + Math.sin(angle) * ry;
         const bw = 132;
         const bh = 54;
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += drawShapeBox(nx - bw / 2, ny - bh / 2, bw, bh, 27, idx);
         body += renderSvgTextBlock(nx, ny, n.text, n.subtext, getTextColor(idx), getSubColor(idx), 15, 12.5, 10);
+        body += `</g>`;
       });
       break;
     }
@@ -1045,6 +1063,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const y2i = cy + Math.sin(start) * innerR;
         const largeArc = end - start > Math.PI ? 1 : 0;
         const d = `M ${x1o.toFixed(1)} ${y1o.toFixed(1)} A ${outerR} ${outerR} 0 ${largeArc} 1 ${x2o.toFixed(1)} ${y2o.toFixed(1)} L ${x1i.toFixed(1)} ${y1i.toFixed(1)} A ${innerR} ${innerR} 0 ${largeArc} 0 ${x2i.toFixed(1)} ${y2i.toFixed(1)} Z`;
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += `<path d="${d}" fill="${getFill(idx)}" stroke="${getStroke(idx)}" stroke-width="1.5" ${getFilterAttr()} />`;
         const mid = (start + end) / 2;
         const lr = (outerR + innerR) / 2;
@@ -1056,6 +1075,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         body += `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" fill="${getTextColor(idx)}" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="700">${idx + 1}</text>`;
         const anchor = Math.cos(mid) > 0.2 ? 'start' : Math.cos(mid) < -0.2 ? 'end' : 'middle';
         body += renderSvgTextBlock(tx, ty, n.text, n.subtext, '#0f172a', '#475569', 16, 12, 10, anchor);
+        body += `</g>`;
       });
       body += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#334155" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700">${escapeXml(wrapLines(config.title || 'Cycle', 12, 1)[0])}</text>`;
       break;
@@ -1077,11 +1097,15 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const sy = cy + Math.sin(angle) * ry;
         const isConverging = config.layoutId === 'converging-radial';
         body += `<line x1="${isConverging ? sx : cx}" y1="${isConverging ? sy : cy}" x2="${isConverging ? cx : sx}" y2="${isConverging ? cy : sy}" stroke="${palette.connectorColor}" stroke-width="2" marker-end="url(#${uid}-arrow)" />`;
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += drawShapeBox(sx - 68, sy - 26, 136, 52, 26, idx + 1);
         body += renderSvgTextBlock(sx, sy, n.text, n.subtext, getTextColor(idx + 1), getSubColor(idx + 1), 15, 12, 10);
+        body += `</g>`;
       });
+      body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(centerNode.id)}">`;
       body += `<circle cx="${cx}" cy="${cy}" r="54" fill="${getFill(0)}" stroke="#ffffff" stroke-width="3" ${getFilterAttr()} />`;
       body += renderSvgTextBlock(cx, cy, centerNode.text, centerNode.subtext, getTextColor(0), getSubColor(0), 12, 13, 10);
+      body += `</g>`;
       break;
     }
 
@@ -1103,8 +1127,10 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const rootH = 56;
         const rootX = rtl ? W - 20 - rootW : 20;
         const rootY = H / 2 - rootH / 2;
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(root.id)}">`;
         body += drawShapeBox(rootX, rootY, rootW, rootH, 10, 0);
         body += renderSvgTextBlock(rootX + rootW / 2, rootY + rootH / 2, root.text, root.subtext, getTextColor(0), getSubColor(0), 15, 13, 10);
+        body += `</g>`;
 
         let cursorLeaf = 0;
         const lvl2X = rtl ? W - 210 - 150 : 210;
@@ -1115,14 +1141,18 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           const midLeaf = cursorLeaf + (span - 1) / 2;
           const cy = 22 + (midLeaf / Math.max(1, totalLeaves - 1 || 1)) * (H - 94) + 22;
           body += `<path d="M ${rtl ? rootX : rootX + rootW} ${H / 2} C ${W * 0.35} ${H / 2}, ${W * 0.3} ${cy}, ${rtl ? lvl2X + 150 : lvl2X} ${cy}" fill="none" stroke="${palette.connectorColor}" stroke-width="1.8" />`;
+          body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(child.id)}">`;
           body += drawShapeBox(lvl2X, cy - 22, 150, 44, 9, cIdx + 1);
           body += renderSvgTextBlock(lvl2X + 75, cy, child.text, child.subtext, getTextColor(cIdx + 1), getSubColor(cIdx + 1), 16, 12, 9.5);
+          body += `</g>`;
 
           subKids.forEach((gk, gIdx) => {
             const gy = 22 + ((cursorLeaf + gIdx) / Math.max(1, totalLeaves - 1 || 1)) * (H - 94) + 22;
             body += `<path d="M ${rtl ? lvl2X : lvl2X + 150} ${cy} C ${W * 0.65} ${cy}, ${W * 0.6} ${gy}, ${rtl ? lvl3X + 210 : lvl3X} ${gy}" fill="none" stroke="${palette.connectorColor}" stroke-width="1.5" opacity="0.85" />`;
+            body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(gk.id)}">`;
             body += drawShapeBox(lvl3X, gy - 20, 210, 40, 8, cIdx + 1);
             body += renderSvgTextBlock(lvl3X + 105, gy, gk.text, gk.subtext, getTextColor(cIdx + 1), getSubColor(cIdx + 1), 22, 11.5, 9.5);
+            body += `</g>`;
           });
           cursorLeaf += span;
         });
@@ -1137,16 +1167,20 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const rootX = W / 2 - rootW / 2;
         const rootY = 18;
 
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(root.id)}">`;
         body += drawShapeBox(rootX, rootY, rootW, rootH, 10, 0);
         body += renderSvgTextBlock(W / 2, rootY + rootH / 2, root.text, root.subtext, getTextColor(0), getSubColor(0), 21, 13.5, 10.5);
+        body += `</g>`;
 
         if (assistants.length > 0) {
           const asstY = rootY + rootH + 14;
           const asstW = 152;
           const asstX = W / 2 + 44;
           body += `<polyline points="${W / 2},${rootY + rootH} ${W / 2},${asstY + 20} ${asstX},${asstY + 20}" fill="none" stroke="${palette.connectorColor}" stroke-width="1.8" stroke-dasharray="4 3" />`;
+          body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(assistants[0].id)}">`;
           body += drawShapeBox(asstX, asstY, asstW, 40, 8, 5);
           body += renderSvgTextBlock(asstX + asstW / 2, asstY + 20, assistants[0].text, assistants[0].subtext, getTextColor(5), getSubColor(5), 16, 11.5, 9.5);
+          body += `</g>`;
         }
 
         if (colItems.length > 0) {
@@ -1167,16 +1201,20 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
             const cx = startX + idx * (colW + gap) + colW / 2;
             const cColorIdx = idx + 1;
             body += `<line x1="${cx}" y1="${busY}" x2="${cx}" y2="${lvl2Y}" stroke="${palette.connectorColor}" stroke-width="2" />`;
+            body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(child.id)}">`;
             body += drawShapeBox(cx - colW / 2, lvl2Y, colW, 48, 9, cColorIdx);
             body += renderSvgTextBlock(cx, lvl2Y + 24, child.text, child.subtext, getTextColor(cColorIdx), getSubColor(cColorIdx), Math.max(12, Math.floor(colW / 8.5)), 12.5, 10);
+            body += `</g>`;
 
             const subKids = child.children || [];
             subKids.forEach((gk, gIdx) => {
               const gy = lvl2Y + 66 + gIdx * 52;
               const lineStartY = gIdx === 0 ? lvl2Y + 48 : gy - 12;
               body += `<line x1="${cx}" y1="${lineStartY}" x2="${cx}" y2="${gy}" stroke="${palette.connectorColor}" stroke-width="1.6" />`;
+              body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(gk.id)}">`;
               body += drawShapeBox(cx - colW / 2 + 8, gy, colW - 16, 42, 8, cColorIdx);
               body += renderSvgTextBlock(cx, gy + 21, gk.text, gk.subtext, getTextColor(cColorIdx), getSubColor(cColorIdx), Math.max(10, Math.floor((colW - 16) / 8.5)), 11.5, 9.5);
+              body += `</g>`;
             });
           });
         }
@@ -1198,25 +1236,31 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const nx = cx + Math.cos(angle) * spread;
         const ny = cy + Math.sin(angle) * spread;
         const hex = colorAt(idx);
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="${r}" fill="${hex}" fill-opacity="0.46" stroke="${mixColor(hex, '#0f172a', 0.25)}" stroke-width="2" />`;
         const labelX = cx + Math.cos(angle) * (spread + 26);
         const labelY = cy + Math.sin(angle) * (spread + 20);
         body += renderSvgTextBlock(labelX, labelY, n.text, n.subtext, '#0f172a', '#1e293b', 14, 13, 10.5);
+        body += `</g>`;
       });
       break;
     }
 
     case 'balance-relationship': {
-      const leftN = displayNodes[0] || { text: 'Option A', subtext: '' };
+      const leftN = displayNodes[0] || { id: '', text: 'Option A', subtext: '' };
       const rightN = displayNodes[1] || displayNodes[0];
       W = 680;
       H = 240;
       body += `<polygon points="${W / 2 - 28},${H - 22} ${W / 2 + 28},${H - 22} ${W / 2},${H - 96}" fill="${palette.connectorColor}" />`;
       body += `<line x1="120" y1="126" x2="${W - 120}" y2="126" stroke="${palette.connectorColor}" stroke-width="6" stroke-linecap="round" />`;
+      body += leftN.id ? `<g class="prodoc-smartart-node" data-node-id="${escapeXml(leftN.id)}">` : '<g>';
       body += drawShapeBox(64, 46, 210, 72, 12, 0);
       body += renderSvgTextBlock(169, 82, leftN.text, leftN.subtext, getTextColor(0), getSubColor(0), 22, 14, 11);
+      body += `</g>`;
+      body += rightN?.id ? `<g class="prodoc-smartart-node" data-node-id="${escapeXml(rightN.id)}">` : '<g>';
       body += drawShapeBox(W - 274, 46, 210, 72, 12, 1);
       body += renderSvgTextBlock(W - 169, 82, rightN.text, rightN.subtext, getTextColor(1), getSubColor(1), 22, 14, 11);
+      body += `</g>`;
       break;
     }
 
@@ -1234,9 +1278,11 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           const ang = (t * 36);
           teeth += `<rect x="${gx - 7}" y="${gy - r - 9}" width="14" height="14" rx="2" fill="${colorAt(idx)}" transform="rotate(${ang} ${gx} ${gy})" />`;
         }
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += teeth;
         body += `<circle cx="${gx}" cy="${gy}" r="${r}" fill="${getFill(idx)}" stroke="#ffffff" stroke-width="2.5" ${getFilterAttr()} />`;
         body += renderSvgTextBlock(gx, gy, n.text, n.subtext, getTextColor(idx), getSubColor(idx), 12, 12, 9.5);
+        body += `</g>`;
       });
       break;
     }
@@ -1268,8 +1314,11 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
       ];
       quads.forEach((q, idx) => {
         const [qx, qy] = coords[idx];
+        const isRealNode = !q.id.startsWith('pad-');
+        body += isRealNode ? `<g class="prodoc-smartart-node" data-node-id="${escapeXml(q.id)}">` : '<g>';
         body += drawShapeBox(qx, qy, qW, qH, 12, idx);
         body += renderSvgTextBlock(qx + qW / 2, qy + qH / 2, q.text, q.subtext, getTextColor(idx), getSubColor(idx), 25, 13.5, 11);
+        body += `</g>`;
       });
       // Center badge
       const centerY = topPad + qH + gap / 2;
@@ -1305,6 +1354,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           ? maxHalf - fracBot * (maxHalf - minHalf)
           : minHalf + fracBot * (maxHalf - minHalf);
         const pts = `${(W / 2 - halfTop).toFixed(1)},${y0.toFixed(1)} ${(W / 2 + halfTop).toFixed(1)},${y0.toFixed(1)} ${(W / 2 + halfBot).toFixed(1)},${y1.toFixed(1)} ${(W / 2 - halfBot).toFixed(1)},${y1.toFixed(1)}`;
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += `<polygon points="${pts}" fill="${getFill(idx)}" stroke="${getStroke(idx)}" stroke-width="1.5" stroke-linejoin="round" ${getFilterAttr()} />`;
         body += renderSvgTextBlock(
           W / 2,
@@ -1317,6 +1367,7 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
           13,
           10.5
         );
+        body += `</g>`;
       });
       break;
     }
@@ -1336,11 +1387,13 @@ export function renderSmartArtSVG(config: SmartArtConfig, compact = false): stri
         const cardW = Math.min(148, step - 8);
         const cardH = 62;
         const cardY = isAbove ? yAxis - cardH - 22 : yAxis + 22;
+        body += `<g class="prodoc-smartart-node" data-node-id="${escapeXml(n.id)}">`;
         body += `<line x1="${cx}" y1="${yAxis}" x2="${cx}" y2="${isAbove ? cardY + cardH : cardY}" stroke="${colorAt(idx)}" stroke-width="2" />`;
         body += `<circle cx="${cx}" cy="${yAxis}" r="11" fill="${getFill(idx)}" stroke="#ffffff" stroke-width="2.5" />`;
         body += `<text x="${cx}" y="${yAxis + 4}" text-anchor="middle" fill="${getTextColor(idx)}" font-family="Inter, system-ui, sans-serif" font-size="10" font-weight="700">${idx + 1}</text>`;
         body += drawShapeBox(cx - cardW / 2, cardY, cardW, cardH, 10, idx);
         body += renderSvgTextBlock(cx, cardY + cardH / 2, n.text, n.subtext, getTextColor(idx), getSubColor(idx), Math.max(10, Math.floor(cardW / 8.5)), 12, 10);
+        body += `</g>`;
       });
       break;
     }
@@ -1387,6 +1440,8 @@ export function updateSmartArtElement(host: HTMLElement, config: SmartArtConfig)
   const encoded = encodeURIComponent(JSON.stringify(config));
   host.setAttribute('data-smartart-config', encoded);
   host.setAttribute('data-smartart-id', config.id);
+  host.style.width = config.widthPx ? `${Math.max(220, Math.round(config.widthPx))}px` : '100%';
+  host.style.maxWidth = '100%';
   const svg = renderSmartArtSVG(config);
   host.innerHTML = `${svg}<span class="prodoc-smartart-edit-hint no-print">SmartArt · Click to Edit</span>`;
 }

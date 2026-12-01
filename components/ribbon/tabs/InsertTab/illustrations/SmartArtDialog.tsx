@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import {
   X, Plus, Trash2, ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
@@ -106,6 +106,19 @@ export const SmartArtDialog: React.FC<SmartArtDialogProps> = ({
 
   const activeLayoutDef = useMemo(() => getLayoutDef(draft.layoutId), [draft.layoutId]);
   const liveSvg = useMemo(() => renderSmartArtSVG(draft), [draft]);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const container = previewContainerRef.current;
+    if (!container) return;
+    container.querySelectorAll('.prodoc-smartart-node[data-node-selected="true"]').forEach((n) => {
+      n.removeAttribute('data-node-selected');
+    });
+    if (selectedNodeId) {
+      const target = container.querySelector<HTMLElement>(`.prodoc-smartart-node[data-node-id="${selectedNodeId}"]`);
+      target?.setAttribute('data-node-selected', 'true');
+    }
+  }, [selectedNodeId, liveSvg, isOpen]);
 
   const handleSelectLayout = useCallback((layoutId: SmartArtLayoutId) => {
     const nextDef = getLayoutDef(layoutId);
@@ -312,17 +325,28 @@ export const SmartArtDialog: React.FC<SmartArtDialogProps> = ({
           {/* Right Live Preview + Text Pane + Styling */}
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-50/40 dark:bg-slate-950/20">
             {/* Live Vector Preview */}
-            <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shrink-0">
+            <div className={`${mobileSection === 'gallery' ? 'hidden md:block' : ''} p-2.5 sm:p-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 shrink-0`}>
               <div className="flex items-center justify-between mb-1.5">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Live Preview
+                  Live Preview (Click Shape to Edit)
                 </span>
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate ml-2">
                   Best for: {activeLayoutDef.bestFor}
                 </span>
               </div>
               <div
-                className="w-full max-h-40 sm:max-h-44 overflow-hidden flex items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-2"
+                ref={previewContainerRef}
+                onClick={(e) => {
+                  const nodeEl = (e.target as HTMLElement)?.closest?.('.prodoc-smartart-node[data-node-id]') as HTMLElement | null;
+                  const nodeId = nodeEl?.getAttribute('data-node-id');
+                  if (nodeId) {
+                    setSelectedNodeId(nodeId);
+                    if (typeof window !== 'undefined' && window.innerWidth < 768 && mobileSection === 'style') {
+                      setMobileSection('text');
+                    }
+                  }
+                }}
+                className={`w-full ${vpBox.vh < 560 ? 'max-h-24 sm:max-h-36' : 'max-h-32 sm:max-h-44'} overflow-hidden flex items-center justify-center rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-2`}
                 dangerouslySetInnerHTML={{ __html: liveSvg }}
               />
             </div>

@@ -321,4 +321,49 @@ describe('App History, GestureProvider Stability, & Zoomed Overflow Integration'
     const loggedErrors = consoleErrorSpy.mock.calls.map((args) => args.join(' '));
     expect(loggedErrors.filter((m) => m.includes('Cannot update a component') || m.includes('ResizeObserver loop'))).toEqual([]);
   });
+
+  it('preserves scrolled focal region instead of snapping to top-left when zooming in PrintLayoutView', () => {
+    const { container } = render(
+      <ThemeProvider>
+        <EditorProvider>
+          <GestureProvider>
+            <HistoryAndZoomHarness view="print" />
+          </GestureProvider>
+        </EditorProvider>
+      </ThemeProvider>
+    );
+
+    const printRoot = container.querySelector('.print-layout-mode') as HTMLElement;
+    const scrollContainer = printRoot.querySelector('.overflow-auto') as HTMLElement;
+    const canvasWrapper = scrollContainer.firstElementChild as HTMLElement;
+
+    // Simulate realistic scroll geometry in JSDOM reflecting canvasWrapper size
+    Object.defineProperty(scrollContainer, 'clientWidth', { value: 800, configurable: true });
+    Object.defineProperty(scrollContainer, 'clientHeight', { value: 600, configurable: true });
+    Object.defineProperty(scrollContainer, 'scrollWidth', {
+      get: () => Math.max(800, parseInt(canvasWrapper.style.width || '800', 10)),
+      configurable: true,
+    });
+    Object.defineProperty(scrollContainer, 'scrollHeight', {
+      get: () => Math.max(600, parseInt(canvasWrapper.style.height || '1200', 10)),
+      configurable: true,
+    });
+    Object.defineProperty(scrollContainer, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}) }),
+      configurable: true,
+    });
+
+    // User scrolls down/right away from top-left (0, 0)
+    scrollContainer.scrollLeft = 40;
+    scrollContainer.scrollTop = 450;
+    fireEvent.scroll(scrollContainer);
+
+    // Zoom to 300% -> must scale focal scroll proportionally, NOT snap to (0, 0)
+    act(() => {
+      fireEvent.click(screen.getByTestId('btn-zoom-300'));
+    });
+
+    expect(scrollContainer.scrollLeft).toBeGreaterThan(200);
+    expect(scrollContainer.scrollTop).toBeGreaterThan(1000);
+  });
 });

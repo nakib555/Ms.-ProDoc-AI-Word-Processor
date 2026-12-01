@@ -142,4 +142,34 @@ describe('StatusBar Component', () => {
     expect(setZoomLayoutMock).toHaveBeenCalledWith('single');
     expect(setZoomModeMock).toHaveBeenCalledWith('fit-width');
   });
+
+  it('keeps horizontal overflow clamped and exposes Lock Table Resize toggle in Mobile Tools menu', () => {
+    const setIsTableResizerEnabledMock = vi.fn();
+    const mockEditor = createMockEditorContext({
+      isTableResizerEnabled: false,
+      setIsTableResizerEnabled: setIsTableResizerEnabledMock,
+    });
+
+    render(
+      <ThemeProvider>
+        <GestureProvider>
+          <EditorContext.Provider value={mockEditor}>
+            <StatusBar position="bottom" />
+          </EditorContext.Provider>
+        </GestureProvider>
+      </ThemeProvider>
+    );
+
+    const statusBar = screen.getByTestId('prodoc-status-bar');
+    expect(statusBar.className).toContain('overflow-x-hidden');
+    expect(statusBar.className).toContain('max-w-full');
+
+    const mobileToolsBtn = screen.getByRole('button', { name: /Mobile Tools/i });
+    fireEvent.click(mobileToolsBtn);
+
+    const lockTableBtn = screen.getByRole('menuitemcheckbox', { name: /Lock Table Resize/i });
+    expect(lockTableBtn.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(lockTableBtn);
+    expect(setIsTableResizerEnabledMock).toHaveBeenCalledWith(true);
+  });
 });

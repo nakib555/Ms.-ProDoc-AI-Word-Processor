@@ -18,7 +18,10 @@ import { SortModal } from './SortModal';
 import { SplitCellsModal } from '../ribbon/tabs/InsertTab/tables/modals/SplitCellsModal';
 import { TableFormulaDialog } from '../ribbon/tabs/InsertTab/tables/TableFormulaDialog';
 import { EditorEmptyState } from '../editor/EditorEmptyState';
-import { Plus, Merge, Split, SlidersHorizontal, Trash2, MoreHorizontal, PenLine, Eraser, X } from 'lucide-react';
+import {
+  Plus, Merge, Split, SlidersHorizontal, Trash2, MoreHorizontal, PenLine, Eraser, X,
+  ListTree, Palette, FlipHorizontal2, RotateCcw
+} from 'lucide-react';
 import {
   clearSelectedCellHighlights,
   deleteTableColumn,
@@ -39,6 +42,7 @@ import {
   normalizeBorderColorValue,
   parseClipboardTableMatrix,
   pasteMatrixIntoTable,
+  placeCaretInTableCell,
   recalculateTableFormulas,
   selectTableCellsRect,
   sortTableRows,
@@ -47,6 +51,14 @@ import {
   TableSortCriterion,
   toggleRepeatHeaderRow,
 } from '../../utils/tableUtils';
+import {
+  SMARTART_PALETTES,
+  addSmartArtNode,
+  parseSmartArtFromElement,
+  resetSmartArtGraphic,
+  toggleSmartArtRtl,
+  updateSmartArtElement,
+} from '../../utils/smartArtEngine';
 import { latexToLinearUnicode, saveCustomEquation } from '../../utils/equationPresets';
 import {
   EquationJustification,
@@ -150,8 +162,13 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     undo, 
     redo, 
     setActiveElementType,
+    activeSmartArt,
+    activeSmartArtNodeId,
+    showSmartArtDialog,
     selectSmartArtElement,
     openSmartArtDialog,
+    applySmartArtConfig,
+    deleteActiveSmartArt,
     selectShapeElement,
     focusActiveShapeText,
     footnotes,
@@ -1191,8 +1208,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     const target = e.target as HTMLElement;
     const smartArtEl = target.closest('.prodoc-smartart') as HTMLElement | null;
     if (smartArtEl) {
-      selectSmartArtElement?.(smartArtEl);
-      setSelectedImage(null);
+      selectSmartArtElement?.(target);
+      selectShapeElement?.(null);
+      setSelectedImage(smartArtEl);
       setSelectedTable(null);
       clearSelectedCellHighlights(editorRef.current || undefined);
       lastSelectedCellRef.current = null;
@@ -1206,13 +1224,20 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     if (target.tagName === 'IMG') {
       selectShapeElement?.(null);
       setSelectedImage(target);
+      setActiveElementType('image');
       e.stopPropagation();
     } else if (shapeEl) {
+      document.querySelectorAll('.prodoc-shape[data-editing-text="true"]').forEach((node) => {
+        if (node !== shapeEl) node.removeAttribute('data-editing-text');
+      });
       selectShapeElement?.(shapeEl);
       setSelectedTable(null);
       clearSelectedCellHighlights(editorRef.current || undefined);
       lastSelectedCellRef.current = null;
-      if (!shapeEl.classList.contains('prodoc-textbox') && !target.closest('.prodoc-shape-text')) {
+      const isEditingTextNow =
+        shapeEl.classList.contains('prodoc-textbox') ||
+        (shapeEl.getAttribute('data-editing-text') === 'true' && Boolean(target.closest('.prodoc-shape-text')));
+      if (!isEditingTextNow) {
         setSelectedImage(shapeEl);
         e.stopPropagation();
       } else {
@@ -1221,6 +1246,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       return;
     } else {
       selectShapeElement?.(null);
+      document.querySelectorAll('.prodoc-shape[data-editing-text="true"]').forEach((node) => {
+        node.removeAttribute('data-editing-text');
+      });
       setSelectedImage(null);
     }
 
@@ -1228,6 +1256,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     const clickedCell = target.closest('td, th') as HTMLTableCellElement | null;
     if (table) {
       setSelectedTable(table);
+      setActiveElementType('table');
 
       if (tableDrawMode !== 'none' && clickedCell) {
         e.preventDefault();
@@ -1254,6 +1283,11 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       setSelectedTable(null);
       clearSelectedCellHighlights(editorRef.current || undefined);
       lastSelectedCellRef.current = null;
+      if (target.closest('.equation-wrapper') || target.closest('math-field') || target.closest('.math-inline') || target.closest('.math-display')) {
+        setActiveElementType('equation');
+      } else if (target.tagName !== 'IMG') {
+        setActiveElementType('text');
+      }
     }
   };
 
@@ -1263,7 +1297,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     if (smartArtEl) {
       e.preventDefault();
       e.stopPropagation();
-      selectSmartArtElement?.(smartArtEl);
+      selectSmartArtElement?.(target);
       openSmartArtDialog?.('edit');
       return;
     }
@@ -1280,8 +1314,21 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   const handleImageUpdate = () => {
     if (selectedImage && selectedImage.classList.contains('prodoc-shape')) {
       selectShapeElement?.(selectedImage);
+    } else if (selectedImage && selectedImage.classList.contains('prodoc-smartart')) {
+      const parsed = parseSmartArtFromElement(selectedImage);
+      if (parsed) {
+        const nextWidth = Math.max(
+          220,
+          Math.round(selectedImage.clientWidth || parseFloat(selectedImage.style.width) || 640)
+        );
+        const updated = { ...parsed, widthPx: nextWidth };
+        updateSmartArtElement(selectedImage, updated);
+        selectedImage.setAttribute('data-selected', 'true');
+        applySmartArtConfig(updated, 'update');
+      }
     }
     if (editorRef.current && onContentChange) {
+      editorRef.current.dataset.commitImmediate = 'true';
       onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
     }
   };
@@ -1410,7 +1457,8 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     setSelectedImage(null);
     setSelectedTable(null);
     selectSmartArtElement?.(null);
-  }, [historyApplySeq, selectSmartArtElement]);
+    selectShapeElement?.(null);
+  }, [historyApplySeq, selectSmartArtElement, selectShapeElement]);
 
   // Sync content to editable div (never overwrite DOM mid-IME composition)
   useLayoutEffect(() => {
@@ -1489,24 +1537,36 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       
       if (element.closest('.prodoc-smartart')) {
         setActiveElementType('smartart');
+      } else if (element.closest('.prodoc-shape')) {
+        setActiveElementType('shape');
       } else if (element.closest('table')) {
         setActiveElementType('table');
       } else if (element.tagName === 'IMG' || element.closest('img')) {
         setActiveElementType('image');
       } else if (element.closest('.equation-wrapper') || element.closest('math-field') || element.closest('.math-inline') || element.closest('.math-display')) {
         setActiveElementType('equation');
-      } else if (!editorRef.current.querySelector('.prodoc-smartart[data-selected="true"]')) {
+      } else if (
+        !editorRef.current.querySelector('.prodoc-smartart[data-selected="true"]') &&
+        !editorRef.current.querySelector('.prodoc-shape[data-selected="true"]')
+      ) {
         setActiveElementType('text');
       }
     };
     
     document.addEventListener('selectionchange', handleSelectionChange);
     
-    // Also listen for focusin/focusout to catch math-field focus which might not trigger selectionchange
+    // Also listen for focusin/focusout to catch math-field or shape inner text focus
     const handleFocusIn = (e: FocusEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName?.toLowerCase() === 'math-field' || target.closest('.equation-wrapper')) && editorRef.current?.contains(target)) {
+      if (!target || !editorRef.current?.contains(target)) return;
+      if (target.tagName?.toLowerCase() === 'math-field' || target.closest('.equation-wrapper')) {
         setActiveElementType('equation');
+        return;
+      }
+      const shapeHost = target.closest('.prodoc-shape') as HTMLElement | null;
+      if (shapeHost) {
+        selectShapeElement?.(shapeHost);
+        setActiveElementType('shape');
       }
     };
     
@@ -1516,7 +1576,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       document.removeEventListener('selectionchange', handleSelectionChange);
       document.removeEventListener('focusin', handleFocusIn);
     };
-  }, [setActiveElementType]);
+  }, [setActiveElementType, selectShapeElement]);
 
   // Sync Header
   useEffect(() => {
@@ -1644,11 +1704,18 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     if (!isEditingShapeText && (e.key === 'Backspace' || e.key === 'Delete') && selectedImage && editorRef.current?.contains(selectedImage)) {
       e.preventDefault();
       const wasShape = selectedImage.classList.contains('prodoc-shape');
+      const wasSmartArt = selectedImage.classList.contains('prodoc-smartart');
       selectedImage.remove();
       setSelectedImage(null);
       if (wasShape) {
         selectShapeElement?.(null);
+        setActiveElementType('text');
       }
+      if (wasSmartArt) {
+        selectSmartArtElement?.(null);
+        setActiveElementType('text');
+      }
+      ensureEditorHasBlock(editorRef.current);
       if (onContentChange && editorRef.current) {
         editorRef.current.dataset.commitImmediate = 'true';
         onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
@@ -1712,9 +1779,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     // MS Word table row move (Alt+Shift+ArrowUp / ArrowDown) & Split Table (Ctrl/Cmd+Shift+Enter)
     if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       const anchorEl =
-        range.anchorContainer instanceof Element
-          ? range.anchorContainer
-          : range.anchorContainer?.parentElement;
+        range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer?.parentElement;
       const cell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
       const tbl = cell?.closest('table') as HTMLTableElement | null;
       if (cell && tbl && editorRef.current.contains(tbl)) {
@@ -1729,9 +1796,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key === 'Enter') {
       const anchorEl =
-        range.anchorContainer instanceof Element
-          ? range.anchorContainer
-          : range.anchorContainer?.parentElement;
+        range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer?.parentElement;
       const cell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
       const row = cell?.closest('tr') as HTMLTableRowElement | null;
       const tbl = row?.closest('table') as HTMLTableElement | null;
@@ -1762,12 +1829,13 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       }
     }
 
-    // Clear selected table cell contents on Backspace/Delete without removing table structure
+    // Clear selected table cell contents on Backspace/Delete without removing table structure,
+    // and guard Backspace at table cell / post-table boundaries like MS Word.
     if (e.key === 'Backspace' || e.key === 'Delete') {
       const anchorEl =
-        range.anchorContainer instanceof Element
-          ? range.anchorContainer
-          : range.anchorContainer?.parentElement;
+        range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer?.parentElement;
       const activeTable =
         (anchorEl?.closest('table') as HTMLTableElement | null) ||
         (editorRef.current.querySelector('table:has(.selectedCell)') as HTMLTableElement | null);
@@ -1786,6 +1854,54 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
           return;
         }
       }
+
+      if (e.key === 'Backspace' && range.collapsed) {
+        const currentCell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
+        if (currentCell && editorRef.current.contains(currentCell)) {
+          const preRange = document.createRange();
+          preRange.selectNodeContents(currentCell);
+          preRange.setEnd(range.startContainer, range.startOffset);
+          const beforeText = preRange.toString().replace(/\u00a0/g, '').trim();
+          const beforeFrag = preRange.cloneContents();
+          const hasBeforeAtom = Boolean(beforeFrag.querySelector('img, math-field, svg, hr'));
+          if (beforeText.length === 0 && !hasBeforeAtom) {
+            e.preventDefault();
+            return;
+          }
+        } else {
+          const blockEl = anchorEl?.closest('p, div, h1, h2, h3, h4, h5, h6, li') as HTMLElement | null;
+          if (
+            blockEl &&
+            blockEl !== editorRef.current &&
+            blockEl.parentElement === editorRef.current &&
+            blockEl.previousElementSibling?.tagName === 'TABLE'
+          ) {
+            const preRange = document.createRange();
+            preRange.selectNodeContents(blockEl);
+            preRange.setEnd(range.startContainer, range.startOffset);
+            const beforeText = preRange.toString().replace(/\u00a0/g, '').trim();
+            const hasBeforeAtom = Boolean(preRange.cloneContents().querySelector('img, math-field, svg, hr'));
+            if (beforeText.length === 0 && !hasBeforeAtom) {
+              e.preventDefault();
+              const prevTable = blockEl.previousElementSibling as HTMLTableElement;
+              const allCells = prevTable.querySelectorAll('td, th');
+              const lastCell = allCells[allCells.length - 1] as HTMLTableCellElement | undefined;
+              const isEmptyBlock =
+                (blockEl.textContent || '').replace(/\u00a0/g, '').trim() === '' &&
+                !blockEl.querySelector('img, math-field, svg, hr');
+              if (isEmptyBlock) {
+                blockEl.remove();
+                if (onContentChange) {
+                  editorRef.current.dataset.commitImmediate = 'true';
+                  onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                }
+              }
+              if (lastCell) placeCaretInTableCell(lastCell, 'end', false);
+              return;
+            }
+          }
+        }
+      }
     }
 
     // Printable character typed while multiple table cells are highlighted replaces them cleanly
@@ -1797,9 +1913,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
       !isKeyboardLocked
     ) {
       const anchorEl =
-        range.anchorContainer instanceof Element
-          ? range.anchorContainer
-          : range.anchorContainer?.parentElement;
+        range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer?.parentElement;
       const activeTable =
         (anchorEl?.closest('table') as HTMLTableElement | null) ||
         (editorRef.current.querySelector('table:has(.selectedCell)') as HTMLTableElement | null);
@@ -1818,9 +1934,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
     if (e.key === 'ArrowDown') {
       const anchorEl =
-        range.anchorContainer instanceof Element
-          ? range.anchorContainer
-          : range.anchorContainer?.parentElement;
+        range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer?.parentElement;
       const currentCell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
       const currentTable = currentCell?.closest('table') as HTMLTableElement | null;
       const currentRow = currentCell?.closest('tr') as HTMLTableRowElement | null;
@@ -1829,17 +1945,34 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
         const safeScale = scale || 1;
         const cellRect = currentCell.getBoundingClientRect();
         const caretRect = range.getBoundingClientRect();
+        const walker = document.createTreeWalker(currentCell, NodeFilter.SHOW_TEXT);
+        let lastText: Text | null = null;
+        let node = walker.nextNode();
+        while (node) {
+          if ((node.nodeValue || '').length > 0) lastText = node as Text;
+          node = walker.nextNode();
+        }
+        const endRange = document.createRange();
+        if (lastText) {
+          endRange.setStart(lastText, lastText.length);
+        } else {
+          endRange.selectNodeContents(currentCell);
+        }
+        endRange.collapse(false);
+        const endRect = endRange.getBoundingClientRect();
+
         const atBottomLine =
           caretRect.height === 0 ||
           cellRect.height === 0 ||
-          caretRect.bottom >= cellRect.bottom - 18 * safeScale;
+          caretRect.bottom >= cellRect.bottom - 18 * safeScale ||
+          (endRect.height > 0 && caretRect.top >= endRect.top - 4 * safeScale);
 
         if (atBottomLine) {
           const nextRowCell = getAdjacentRowCellInColumn(currentTable, currentCell, 'down');
           if (nextRowCell) {
             e.preventDefault();
             clearSelectedCellHighlights(currentTable);
-            focusTableCellLikeWord(nextRowCell, false);
+            placeCaretInTableCell(nextRowCell, 'start', false);
             return;
           }
         }
@@ -1866,7 +1999,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             const targetCell = contRows[0].cells[Math.min(Math.max(0, colIdx), contRows[0].cells.length - 1)];
             if (targetCell) {
               nextPage.focus();
-              focusTableCellLikeWord(targetCell, false);
+              placeCaretInTableCell(targetCell, 'start', false);
               targetCell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
               return;
             }
@@ -1904,7 +2037,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
                 (r) => r.getAttribute('data-repeated-header-row') !== 'true' && r.cells.length > 0
               );
               if (firstValidRow?.cells[0]) {
-                focusTableCellLikeWord(firstValidRow.cells[0], false);
+                placeCaretInTableCell(firstValidRow.cells[0], 'start', false);
                 return;
               }
             }
@@ -1920,9 +2053,9 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     }
     if (e.key === 'ArrowUp') {
       const anchorEl =
-        range.anchorContainer instanceof Element
-          ? range.anchorContainer
-          : range.anchorContainer?.parentElement;
+        range.startContainer instanceof Element
+          ? range.startContainer
+          : range.startContainer?.parentElement;
       const currentCell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
       const currentTable = currentCell?.closest('table') as HTMLTableElement | null;
       const currentRow = currentCell?.closest('tr') as HTMLTableRowElement | null;
@@ -1931,17 +2064,37 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
         const safeScale = scale || 1;
         const cellRect = currentCell.getBoundingClientRect();
         const caretRect = range.getBoundingClientRect();
+        const walker = document.createTreeWalker(currentCell, NodeFilter.SHOW_TEXT);
+        let firstText: Text | null = null;
+        let node = walker.nextNode();
+        while (node) {
+          if ((node.nodeValue || '').length > 0) {
+            firstText = node as Text;
+            break;
+          }
+          node = walker.nextNode();
+        }
+        const startRange = document.createRange();
+        if (firstText) {
+          startRange.setStart(firstText, 0);
+        } else {
+          startRange.selectNodeContents(currentCell);
+        }
+        startRange.collapse(true);
+        const startRect = startRange.getBoundingClientRect();
+
         const atTopLine =
           caretRect.height === 0 ||
           cellRect.height === 0 ||
-          caretRect.top <= cellRect.top + 18 * safeScale;
+          caretRect.top <= cellRect.top + 18 * safeScale ||
+          (startRect.height > 0 && caretRect.bottom <= startRect.bottom + 4 * safeScale);
 
         if (atTopLine) {
           const prevRowCell = getAdjacentRowCellInColumn(currentTable, currentCell, 'up');
           if (prevRowCell) {
             e.preventDefault();
             clearSelectedCellHighlights(currentTable);
-            focusTableCellLikeWord(prevRowCell, false);
+            placeCaretInTableCell(prevRowCell, 'end', false);
             return;
           }
         }
@@ -1975,7 +2128,7 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             const targetCell = lastPrevRow.cells[Math.min(Math.max(0, colIdx), lastPrevRow.cells.length - 1)];
             if (targetCell) {
               prevPage.focus();
-              focusTableCellLikeWord(targetCell, false);
+              placeCaretInTableCell(targetCell, 'end', false);
               targetCell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
               return;
             }
@@ -2083,6 +2236,20 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
         if (cell && editorRef.current?.contains(cell)) {
           tableDragStartCellRef.current = cell;
           isTableDraggingRef.current = false;
+          if (e.pointerType !== 'mouse') {
+            if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+            pointerStartRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+            longPressTimerRef.current = setTimeout(() => {
+              const mockEvent = {
+                preventDefault: () => {},
+                clientX: e.clientX,
+                clientY: e.clientY,
+                target: e.target,
+              } as unknown as React.MouseEvent<HTMLDivElement>;
+              handleContextMenu(mockEvent);
+              if (navigator.vibrate) navigator.vibrate(25);
+            }, 500);
+          }
         } else {
           tableDragStartCellRef.current = null;
         }
@@ -2142,6 +2309,13 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const handleSmartPointerMove = (e: React.PointerEvent) => {
     if (!selectionMode) {
+      if (
+        pointerStartRef.current &&
+        Math.hypot(e.clientX - pointerStartRef.current.x, e.clientY - pointerStartRef.current.y) > 10
+      ) {
+        if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+        pointerStartRef.current = null;
+      }
       if (tableDragStartCellRef.current && (e.buttons & 1) === 1 && tableDrawMode === 'none') {
         const elAtPt = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
         const hoverCell = elAtPt?.closest('td, th') as HTMLTableCellElement | null;
@@ -2165,9 +2339,12 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const handleSmartPointerUp = () => {
     tableDragStartCellRef.current = null;
-    if (!selectionMode) return;
-    if (wordPressTimerRef.current) clearTimeout(wordPressTimerRef.current);
     if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    if (!selectionMode) {
+      pointerStartRef.current = null;
+      return;
+    }
+    if (wordPressTimerRef.current) clearTimeout(wordPressTimerRef.current);
     if (superLongPressTimerRef.current) clearTimeout(superLongPressTimerRef.current);
     pointerStartRef.current = null;
   };
@@ -2195,7 +2372,12 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   const handlePageClick = (e: React.MouseEvent) => {
     const clickedEl = e.target as HTMLElement;
-    if (selectedImage && clickedEl !== selectedImage && clickedEl.closest('.prodoc-shape') !== selectedImage) {
+    if (
+      selectedImage &&
+      clickedEl !== selectedImage &&
+      clickedEl.closest('.prodoc-shape') !== selectedImage &&
+      clickedEl.closest('.prodoc-smartart') !== selectedImage
+    ) {
       setSelectedImage(null);
     }
     if (!clickedEl.closest('table')) setSelectedTable(null);
@@ -2677,11 +2859,18 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
               onDelete={() => {
                 if (selectedImage && editorRef.current?.contains(selectedImage)) {
                   const wasShape = selectedImage.classList.contains('prodoc-shape');
+                  const wasSmartArt = selectedImage.classList.contains('prodoc-smartart');
                   selectedImage.remove();
                   setSelectedImage(null);
                   if (wasShape) {
                     selectShapeElement?.(null);
+                    setActiveElementType('text');
                   }
+                  if (wasSmartArt) {
+                    selectSmartArtElement?.(null);
+                    setActiveElementType('text');
+                  }
+                  ensureEditorHasBlock(editorRef.current);
                   if (onContentChange && editorRef.current) {
                     editorRef.current.dataset.commitImmediate = 'true';
                     onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
@@ -3046,6 +3235,78 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
                 }}
                 className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 whitespace-nowrap"
                 title="Delete Table"
+              >
+                <Trash2 className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" />
+              </button>
+            </div>,
+            document.body
+          )}
+
+          {/* Responsive SmartArt Quick Bar (Mobile, Tablet & Quick Desktop Actions) */}
+          {activeSmartArt && !showSmartArtDialog && tableDrawMode === 'none' && !contextMenu.visible && createPortal(
+            <div
+              role="toolbar"
+              aria-label="SmartArt quick actions"
+              className="fixed bottom-[calc(var(--ds-status-bar-height,40px)+10px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[9980] max-w-[calc(100vw-16px)] flex items-center gap-[var(--ds-table-bar-gap,6px)] px-[var(--ds-table-bar-px,10px)] py-[var(--ds-table-bar-py,8px)] rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-2xl overflow-x-auto no-scrollbar print:hidden"
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <button
+                type="button"
+                onClick={() => openSmartArtDialog('edit')}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50/80 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 whitespace-nowrap"
+              >
+                <ListTree className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" /> Edit Text
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = activeSmartArtNodeId || activeSmartArt.nodes[0]?.id || null;
+                  applySmartArtConfig(addSmartArtNode(activeSmartArt, targetId, 'after'), 'update');
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+              >
+                <Plus className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-emerald-600 shrink-0" /> Shape
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = SMARTART_PALETTES.findIndex((p) => p.id === activeSmartArt.paletteId);
+                  const nextPalette = SMARTART_PALETTES[(idx + 1) % SMARTART_PALETTES.length];
+                  applySmartArtConfig({ ...activeSmartArt, paletteId: nextPalette.id }, 'update');
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+                title="Cycle SmartArt Color Palette"
+              >
+                <Palette className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-fuchsia-600 shrink-0" /> Palette
+              </button>
+              <button
+                type="button"
+                onClick={() => applySmartArtConfig(toggleSmartArtRtl(activeSmartArt), 'update')}
+                className={`flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold whitespace-nowrap ${
+                  activeSmartArt.rtl
+                    ? 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+                title="Flip Right to Left"
+              >
+                <FlipHorizontal2 className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" /> RTL
+              </button>
+              <button
+                type="button"
+                onClick={() => applySmartArtConfig(resetSmartArtGraphic(activeSmartArt), 'update')}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+                title="Reset Graphic Style & Colors"
+              >
+                <RotateCcw className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-amber-600 shrink-0" /> Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedImage(null);
+                  deleteActiveSmartArt();
+                }}
+                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 whitespace-nowrap"
+                title="Delete SmartArt Graphic"
               >
                 <Trash2 className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" />
               </button>

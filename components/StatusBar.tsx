@@ -189,57 +189,67 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
     <>
         <div 
           onMouseDown={handleMouseDown}
-          className={`w-full max-w-full box-border overflow-x-auto no-scrollbar bg-[#f1f5f9] dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 flex items-center justify-between select-none z-30 no-print flex-shrink-0 transition-colors duration-300 ${
+          data-testid="prodoc-status-bar"
+          className={`w-full max-w-full box-border overflow-x-hidden bg-[#f1f5f9] dark:bg-[#0f172a] text-slate-700 dark:text-slate-300 flex items-center justify-between select-none z-30 no-print flex-shrink-0 transition-colors duration-300 ${
             position === 'top'
               ? 'border-b border-slate-300/80 dark:border-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.05)]'
               : 'border-t border-slate-300/80 dark:border-slate-800 shadow-[0_-1px_3px_rgba(15,23,42,0.05)]'
           }`}
           style={{
             minHeight: 'var(--ds-status-bar-height, 40px)',
-            paddingLeft: 'var(--ds-status-bar-px, 16px)',
-            paddingRight: 'var(--ds-status-bar-px, 16px)',
+            paddingLeft: 'clamp(6px, 2vw, var(--ds-status-bar-px, 16px))',
+            paddingRight: 'clamp(6px, 2vw, var(--ds-status-bar-px, 16px))',
             fontSize: 'var(--ds-status-bar-text, 13px)',
             ...(position === 'top' ? { paddingTop: 'env(safe-area-inset-top)' } : { paddingBottom: 'env(safe-area-inset-bottom)' }),
           }}
         >
 
           <div
-            className="flex items-center font-medium shrink-0 h-full"
-            style={{ gap: 'var(--ds-status-bar-gap, 16px)' }}
+            className="flex items-center font-medium min-w-0 shrink h-full"
+            style={{ gap: 'clamp(2px, 1.4vw, var(--ds-status-bar-gap, 16px))' }}
           >
             <div 
-                className="flex items-center gap-1 sm:gap-1.5 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 px-1.5 sm:px-2 py-0.5 rounded cursor-pointer transition-colors whitespace-nowrap active:bg-slate-300 dark:active:bg-slate-700"
-                style={{ minHeight: 'var(--ds-status-bar-touch, 28px)' }}
+                className="flex items-center gap-1 sm:gap-1.5 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800 px-1 sm:px-2 py-0.5 rounded cursor-pointer transition-colors whitespace-nowrap active:bg-slate-300 dark:active:bg-slate-700 min-w-0"
+                style={{ minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))' }}
                 title="Click to jump to page"
                 onClick={() => setShowJumpDialog(true)}
             >
                 <Layout
-                  style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }}
+                  style={{
+                    width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))',
+                    height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))',
+                  }}
                   className="shrink-0 text-indigo-600 dark:text-indigo-400"
                 />
                 <span className="hidden sm:inline tabular-nums">{viewMode === 'print' ? `Page ${currentPage} of ${totalPages}` : 'Web Layout'}</span>
-                <span className="sm:hidden font-semibold tabular-nums" style={{ fontSize: 'var(--ds-status-bar-compact-text, 12px)' }}>{viewMode === 'print' ? `${currentPage} / ${totalPages}` : 'Web'}</span>
+                <span className="sm:hidden font-semibold tabular-nums" style={{ fontSize: 'clamp(11px, 3.2vw, var(--ds-status-bar-compact-text, 12px))' }}>{viewMode === 'print' ? `${currentPage}/${totalPages}` : 'Web'}</span>
             </div>
 
             
             <div 
-                className="flex items-center gap-1 sm:gap-1.5 hover:bg-slate-200/80 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-all px-1.5 sm:px-2 py-0.5 rounded active:bg-slate-300 dark:active:bg-slate-700 whitespace-nowrap"
-                style={{ minHeight: 'var(--ds-status-bar-touch, 28px)' }}
+                className="flex items-center gap-1 sm:gap-1.5 hover:bg-slate-200/80 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-all px-1 sm:px-2 py-0.5 rounded active:bg-slate-300 dark:active:bg-slate-700 whitespace-nowrap min-w-0"
+                style={{ minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))' }}
                 title="Click for detailed statistics"
                 onClick={() => setShowWordCountDialog?.(true)}
             >
                 <Type
-                  style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }}
+                  style={{
+                    width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))',
+                    height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))',
+                  }}
                   className="shrink-0"
                 />
                 <span className="hidden sm:inline tabular-nums">{wordCount} words</span>
-                <span className="sm:hidden font-semibold tabular-nums" style={{ fontSize: 'var(--ds-status-bar-compact-text, 12px)' }}>{wordCount} w</span>
+                <span className="sm:hidden font-semibold tabular-nums" style={{ fontSize: 'clamp(11px, 3.2vw, var(--ds-status-bar-compact-text, 12px))' }}>{wordCount}w</span>
             </div>
             
             <span className="hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer transition-colors hidden md:inline whitespace-nowrap">English (US)</span>
           </div>
           
-          <div className="flex items-center gap-1.5 sm:gap-3 lg:gap-4 flex-shrink-0 ml-auto pl-2">
+          <div
+            className="flex items-center shrink-0 ml-auto pl-1 sm:pl-2"
+            style={{ gap: 'clamp(2px, 1.1vw, var(--ds-status-bar-gap, 16px))' }}
+          >
             
             {/* Smart Selection Toggle (Mobile Helper) - Only visible on mobile */}
             <button 
@@ -251,16 +261,19 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                     setSelectionMode(newState);
                     setIsKeyboardLocked(newState);
                 }}
-                style={{ minWidth: 'var(--ds-status-bar-touch, 28px)', minHeight: 'var(--ds-status-bar-touch, 28px)' }}
-                className={`md:hidden p-1.5 rounded transition-all flex items-center justify-center gap-1 ${selectionMode ? 'text-indigo-400 bg-indigo-900/20 ring-1 ring-indigo-500/50' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800'}`}
+                style={{
+                  minWidth: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                  minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                }}
+                className={`md:hidden p-1 sm:p-1.5 rounded transition-all flex items-center justify-center gap-1 shrink-0 ${selectionMode ? 'text-indigo-400 bg-indigo-900/20 ring-1 ring-indigo-500/50' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800'}`}
                 title={selectionMode ? "Disable Smart Select Mode" : "Enable Smart Select Mode (Tap to Extend Selection)"}
             >
-                <ScanText style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                <ScanText style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                 <span className="hidden sm:inline font-medium" style={{ fontSize: 'var(--ds-status-bar-compact-text, 12px)' }}>{selectionMode ? 'Selecting' : 'Select'}</span>
             </button>
 
-            {/* Keyboard Lock - Only visible on mobile */}
-            <div className="relative md:hidden flex items-center">
+            {/* Keyboard & Table Resize Lock - Only visible on mobile */}
+            <div className="relative md:hidden flex items-center shrink-0">
               <button
                   ref={mobileToolsBtnRef}
                   type="button"
@@ -268,14 +281,17 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                   aria-expanded={showMobileTools}
                   aria-label="Mobile Tools"
                   onClick={() => setShowMobileTools(prev => !prev)}
-                  style={{ minWidth: 'var(--ds-status-bar-touch, 28px)', minHeight: 'var(--ds-status-bar-touch, 28px)' }}
-                  className={`p-1.5 rounded transition-all flex items-center justify-center gap-1 ${showMobileTools || isKeyboardLocked || isTableResizerEnabled ? 'text-blue-500 dark:text-blue-400 bg-blue-100/70 dark:bg-blue-900/20 ring-1 ring-blue-500/30' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800'}`}
+                  style={{
+                    minWidth: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                    minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                  }}
+                  className={`p-1 sm:p-1.5 rounded transition-all flex items-center justify-center gap-1 ${showMobileTools || isKeyboardLocked || isTableResizerEnabled ? 'text-blue-500 dark:text-blue-400 bg-blue-100/70 dark:bg-blue-900/20 ring-1 ring-blue-500/30' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800'}`}
                   title="Mobile Tools"
               >
                   {(isKeyboardLocked || isTableResizerEnabled) ? (
-                    <Lock style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                    <Lock style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                   ) : (
-                    <Unlock style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                    <Unlock style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                   )}
               </button>
               {showMobileTools && createPortal(
@@ -284,7 +300,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                     role="menu"
                     data-smart-menu-id="statusbar-mobile-tools"
                     aria-label="Mobile Tools"
-                    className="fixed z-[9999] p-1.5 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 shadow-xl flex items-center gap-1.5 sm:gap-2 whitespace-nowrap overflow-x-auto"
+                    className="fixed z-[9999] p-1.5 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 shadow-xl flex flex-wrap items-center gap-1.5 sm:gap-2 whitespace-nowrap overflow-x-auto"
                     style={{
                       top: mobileToolsCoords ? mobileToolsCoords.top : -9999,
                       left: mobileToolsCoords ? mobileToolsCoords.left : -9999,
@@ -314,7 +330,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                       className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-all active:scale-95 shrink-0 ${isTableResizerEnabled ? 'bg-blue-500/20 text-blue-600 dark:text-blue-400' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600'}`}
                     >
                       {isTableResizerEnabled ? <Lock size={12} /> : <Unlock size={12} />}
-                      Table Resizer
+                      Lock Table Resize
                     </button>
                   </div>,
                 document.body
@@ -325,21 +341,24 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                 type="button"
                 aria-label={theme === 'light' ? "Switch to Dark Mode" : theme === 'dark' ? "Switch to Ocean Mode" : "Switch to Light Mode"}
                 onClick={toggleTheme}
-                style={{ minWidth: 'var(--ds-status-bar-touch, 28px)', minHeight: 'var(--ds-status-bar-touch, 28px)' }}
-                className={`transition-colors p-1 rounded flex items-center justify-center ${theme === 'ocean' ? 'text-blue-500 hover:text-blue-400' : 'text-slate-500 dark:text-slate-400 hover:text-amber-500 dark:hover:text-yellow-400'}`}
+                style={{
+                  minWidth: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                  minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                }}
+                className={`transition-colors p-1 rounded flex items-center justify-center shrink-0 ${theme === 'ocean' ? 'text-blue-500 hover:text-blue-400' : 'text-slate-500 dark:text-slate-400 hover:text-amber-500 dark:hover:text-yellow-400'}`}
                 title={theme === 'light' ? "Switch to Dark Mode" : theme === 'dark' ? "Switch to Ocean Mode" : "Switch to Light Mode"}
             >
                 {theme === 'light' ? (
-                  <Moon style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                  <Moon style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                 ) : theme === 'dark' ? (
-                  <Droplets style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                  <Droplets style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                 ) : (
-                  <Sun style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                  <Sun style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                 )}
             </button>
 
             {/* View Modes - Desktop (Grouped) */}
-            <div className="hidden sm:flex items-center bg-slate-200/80 dark:bg-slate-800 rounded-md p-0.5 border border-slate-300/80 dark:border-slate-700" role="group" aria-label="View Mode">
+            <div className="hidden sm:flex items-center bg-slate-200/80 dark:bg-slate-800 rounded-md p-0.5 border border-slate-300/80 dark:border-slate-700 shrink-0" role="group" aria-label="View Mode">
                  <button 
                     type="button"
                     aria-pressed={viewMode === 'print'}
@@ -368,21 +387,24 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                 aria-pressed={viewMode === 'web'}
                 aria-label={viewMode === 'print' ? "Switch to Web Layout" : "Switch to Print Layout"}
                 onClick={() => setViewMode(prev => prev === 'print' ? 'web' : 'print')}
-                style={{ minWidth: 'var(--ds-status-bar-touch, 28px)', minHeight: 'var(--ds-status-bar-touch, 28px)' }}
-                className={`sm:hidden p-1.5 rounded transition-all flex items-center justify-center ${viewMode === 'web' ? 'text-blue-600 dark:text-blue-400 bg-blue-100/60 dark:bg-blue-900/20 ring-1 ring-blue-500/30' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800'}`}
+                style={{
+                  minWidth: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                  minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                }}
+                className={`sm:hidden p-1 sm:p-1.5 rounded transition-all flex items-center justify-center shrink-0 ${viewMode === 'web' ? 'text-blue-600 dark:text-blue-400 bg-blue-100/60 dark:bg-blue-900/20 ring-1 ring-blue-500/30' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/80 dark:hover:bg-slate-800'}`}
                 title={viewMode === 'print' ? "Switch to Web Layout" : "Switch to Print Layout"}
             >
                 {viewMode === 'print' ? (
-                  <FileText style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                  <FileText style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                 ) : (
-                  <Globe style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                  <Globe style={{ width: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(13px, 3.8vw, var(--ds-status-bar-icon, 16px))' }} />
                 )}
             </button>
 
-            {/* Zoom Controls - Optimized for Mobile */}
+            {/* Zoom Controls - Fluid across 320px to 4K */}
             <div 
                 ref={zoomControlsRef}
-                className="flex items-center gap-0.5 sm:gap-2 lg:gap-3 cursor-ew-resize hover:bg-slate-200/70 dark:hover:bg-slate-800/50 rounded-lg px-1 transition-colors select-none"
+                className="flex items-center gap-0.5 sm:gap-2 lg:gap-3 cursor-ew-resize hover:bg-slate-200/70 dark:hover:bg-slate-800/50 rounded-lg px-0.5 sm:px-1 transition-colors select-none shrink-0"
                 title="Scroll to Zoom · Double-click zoom percentage to auto-fit screen"
             >
                 <div className="h-4 w-[1px] bg-slate-300 dark:bg-slate-700 mx-1 hidden sm:block"></div>
@@ -396,11 +418,14 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                         setZoom(next);
                         setHudZoom(next);
                     }}
-                    style={{ minWidth: 'var(--ds-status-bar-touch, 28px)', minHeight: 'var(--ds-status-bar-touch, 28px)' }}
-                    className="hover:bg-slate-200 dark:hover:bg-slate-800 p-1 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center justify-center" 
+                    style={{
+                      minWidth: 'clamp(22px, 6.8vw, var(--ds-status-bar-touch, 28px))',
+                      minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                    }}
+                    className="hover:bg-slate-200 dark:hover:bg-slate-800 p-0.5 sm:p-1 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center justify-center" 
                     title="Zoom Out"
                 >
-                    <Minus style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                    <Minus style={{ width: 'clamp(12px, 3.6vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(12px, 3.6vw, var(--ds-status-bar-icon, 16px))' }} />
                 </button>
                 
                 <div className="items-center gap-2 group relative hidden md:flex">
@@ -428,11 +453,11 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                     onTouchEnd={handleZoomTouchEnd}
                     aria-label="Zoom percentage, double-click to auto-fit page width"
                     style={{
-                      minWidth: 'var(--ds-status-bar-zoom-w, 54px)',
-                      minHeight: 'var(--ds-status-bar-touch, 28px)',
-                      fontSize: 'var(--ds-status-bar-compact-text, 12px)',
+                      minWidth: 'clamp(34px, 10.5vw, var(--ds-status-bar-zoom-w, 54px))',
+                      minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                      fontSize: 'clamp(11px, 3.2vw, var(--ds-status-bar-compact-text, 12px))',
                     }}
-                    className="text-right font-semibold tabular-nums text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors flex items-center justify-end gap-1 cursor-pointer"
+                    className="text-center sm:text-right font-semibold tabular-nums text-slate-800 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors flex items-center justify-center sm:justify-end gap-1 cursor-pointer"
                     title="Double-click zoom percentage to auto-fit screen"
                 >
                     <span className="text-slate-500 dark:text-slate-400 font-semibold text-[9px] uppercase tracking-tighter hidden sm:inline">
@@ -451,11 +476,14 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                         setZoom(next);
                         setHudZoom(next);
                     }}
-                    style={{ minWidth: 'var(--ds-status-bar-touch, 28px)', minHeight: 'var(--ds-status-bar-touch, 28px)' }}
-                    className="hover:bg-slate-200 dark:hover:bg-slate-800 p-1 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center justify-center" 
+                    style={{
+                      minWidth: 'clamp(22px, 6.8vw, var(--ds-status-bar-touch, 28px))',
+                      minHeight: 'clamp(24px, 7.2vw, var(--ds-status-bar-touch, 28px))',
+                    }}
+                    className="hover:bg-slate-200 dark:hover:bg-slate-800 p-0.5 sm:p-1 rounded-full text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center justify-center" 
                     title="Zoom In"
                 >
-                    <Plus style={{ width: 'var(--ds-status-bar-icon, 16px)', height: 'var(--ds-status-bar-icon, 16px)' }} />
+                    <Plus style={{ width: 'clamp(12px, 3.6vw, var(--ds-status-bar-icon, 16px))', height: 'clamp(12px, 3.6vw, var(--ds-status-bar-icon, 16px))' }} />
                 </button>
             </div>
           </div>

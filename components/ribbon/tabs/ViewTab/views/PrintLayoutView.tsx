@@ -11,7 +11,7 @@ import { GhostPage } from '../../../../ui/GhostPage';
 import { paginateContent } from '../../../../../utils/layoutEngine';
 import { getPhysicalDimensions } from '../../../../../utils/measurement';
 import { HistoryCommitMode } from '../../../../../utils/historyManager';
-import { useTouchZoom } from '../../../../../hooks/useTouchZoom';
+import { useTouchZoom, ZoomFocalRequest } from '../../../../../hooks/useTouchZoom';
 import { isEditableElementActive } from '../../../../../contexts/GestureContext';
 
 export const PrintLayoutTool: React.FC = () => {
@@ -642,6 +642,18 @@ export const PrintLayoutView: React.FC<PrintLayoutViewProps> = React.memo(({
   const pendingImmediatePaginationRef = useRef(false);
   const lastProcessedHistorySeqRef = useRef<number>(historyApplySeq);
 
+  const lastKnownScrollRef = useRef<{ left: number; top: number }>({ left: 0, top: 0 });
+  const pendingZoomAnchorRef = useRef<ZoomFocalRequest | null>(null);
+  const prevCommittedLayoutRef = useRef<{
+    scale: number;
+    zoom: number;
+    contentWidth: number;
+    rowTops: number[];
+    rowHeights: number[];
+    columnCount: number;
+    gap: number;
+  } | null>(null);
+
   // High-performance focal-centered pinch to zoom & double-tap to toggle fit
   useTouchZoom({
     containerRef: scrollContainerRef,
@@ -657,6 +669,21 @@ export const PrintLayoutView: React.FC<PrintLayoutViewProps> = React.memo(({
     onPinchStart: () => {
       if (zoomMode !== 'custom') {
         setZoomMode('custom');
+      }
+    },
+    onZoomCommit: (req) => {
+      const existing = pendingZoomAnchorRef.current;
+      if (existing) {
+        pendingZoomAnchorRef.current = {
+          ...req,
+          prevZoom: existing.prevZoom,
+          oldScrollLeft: existing.oldScrollLeft,
+          oldScrollTop: existing.oldScrollTop,
+          panX: existing.panX + req.panX,
+          panY: existing.panY + req.panY,
+        };
+      } else {
+        pendingZoomAnchorRef.current = req;
       }
     },
     minZoom: 15,
@@ -843,10 +870,9 @@ export const PrintLayoutView: React.FC<PrintLayoutViewProps> = React.memo(({
   useEffect(() => {
       const activePageEl = document.getElementById(`prodoc-editor-${currentPage}`);
       if (activePageEl && editorRef) {
-           
           editorRef.current = activePageEl as HTMLDivElement;
       }
-  }, [currentPage, editorRef, pagesData]);
+  }, [currentPage, editorRef, pagesData, width, height]);
 
   const [scrollTop, setScrollTop] = useState(0);
   const scrollAnimFrameRef = useRef<number | null>(null);
@@ -976,6 +1002,16 @@ export const PrintLayoutView: React.FC<PrintLayoutViewProps> = React.memo(({
     return heights;
   }, [rowCount, columnCount, pageGeometries]);
 
+  const rowTops = useMemo(() => {
+    const tops: number[] = [];
+    let curY = CANVAS_PAD;
+    for (let r = 0; r < rowHeights.length; r++) {
+      tops.push(curY);
+      curY += rowHeights[r] + GAP;
+    }
+    return tops;
+  }, [rowHeights, CANVAS_PAD, GAP]);
+
   // Headless TanStack Virtualizer
   const rowVirtualizer = useVirtualizer({
     count: rowCount,
@@ -985,14 +1021,155 @@ export const PrintLayoutView: React.FC<PrintLayoutViewProps> = React.memo(({
     overscan: 2,
   });
 
-  // Re-measure virtual rows whenever zoom or column layout changes so pages never overlap or clip
-  useEffect(() => {
+  // Synchronously re-measure virtual rows & preserve focal point / viewport center on any zoom change
+  useLayoutEffect(() => {
     rowVirtualizer.measure();
-  }, [actualZoom, columnCount, rowHeights, rowVirtualizer]);
+
+    const container = scrollContainerRef.current;
+    const renderScale = (actualZoom / 100) * calibrationScale;
+    const currentMetrics = {
+      scale: renderScale,
+      zoom: actualZoom,
+      contentWidth: contentTotalWidth,
+      rowTops,
+      rowHeights,
+      columnCount,
+      gap: GAP,
+    };
+
+    if (!container || width <= 0 || height <= 0) {
+      prevCommittedLayoutRef.current = currentMetrics;
+      return;
+    }
+
+    const prev = prevCommittedLayoutRef.current;
+    if (!prev || prev.scale <= 0 || renderScale <= 0) {
+      prevCommittedLayoutRef.current = currentMetrics;
+      lastKnownScrollRef.current = { left: container.scrollLeft, top: container.scrollTop };
+      return;
+    }
+
+    if (Math.abs(prev.scale - renderScale) < 0.0001) {
+      prevCommittedLayoutRef.current = currentMetrics;
+      lastKnownScrollRef.current = { left: container.scrollLeft, top: container.scrollTop };
+      return;
+    }
+
+    const pending = pendingZoomAnchorRef.current;
+    pendingZoomAnchorRef.current = null;
+
+    const oldScrollLeft = pending ? pending.oldScrollLeft : lastKnownScrollRef.current.left;
+    const oldScrollTop = pending ? pending.oldScrollTop : lastKnownScrollRef.current.top;
+    const scaleRatio = renderScale / prev.scale;
+    const vpW = container.clientWidth || width;
+    const vpH = container.clientHeight || height;
+
+    let vpX = pending ? pending.vpX : vpW / 2;
+    let vpY = pending ? pending.vpY : vpH / 2;
+    const panX = pending ? pending.panX : 0;
+    const panY = pending ? pending.panY : 0;
+
+    // For external zoom controls (StatusBar, ViewTab, presets), keep active visible caret pinned like MS Word
+    if (!pending && typeof window !== 'undefined') {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && container.contains(sel.getRangeAt(0).startContainer)) {
+        const range = sel.getRangeAt(0);
+        let caretRect = range.getBoundingClientRect();
+        if (caretRect.top === 0 && caretRect.height === 0) {
+          const el =
+            range.startContainer.nodeType === Node.TEXT_NODE
+              ? range.startContainer.parentElement
+              : (range.startContainer as HTMLElement);
+          if (el) caretRect = el.getBoundingClientRect();
+        }
+        if (caretRect.height > 0) {
+          const cRect = container.getBoundingClientRect();
+          const newCaretDocX = container.scrollLeft + (caretRect.left - cRect.left) + caretRect.width / 2;
+          const newCaretDocY = container.scrollTop + (caretRect.top - cRect.top) + caretRect.height / 2;
+          const oldCaretDocX = prev.contentWidth / 2 + (newCaretDocX - contentTotalWidth / 2) / scaleRatio;
+          const oldCaretVpX = oldCaretDocX - oldScrollLeft;
+
+          let caretNewRow = rowTops.length - 1;
+          for (let r = 0; r < rowTops.length; r++) {
+            const nextTop = r + 1 < rowTops.length ? rowTops[r + 1] : Infinity;
+            if (newCaretDocY < nextTop) {
+              caretNewRow = r;
+              break;
+            }
+          }
+          const caretPageIdx = Math.min(Math.max(0, pagesDataRef.current.length - 1), caretNewRow * columnCount);
+          const caretRelY = (newCaretDocY - (rowTops[caretNewRow] ?? 0)) / Math.max(1, rowHeights[caretNewRow] ?? 1);
+          const caretOldRow = Math.min(Math.max(0, prev.rowTops.length - 1), Math.floor(caretPageIdx / prev.columnCount));
+          const oldCaretDocY = (prev.rowTops[caretOldRow] ?? 0) + caretRelY * (prev.rowHeights[caretOldRow] ?? 1);
+          const oldCaretVpY = oldCaretDocY - oldScrollTop;
+
+          if (oldCaretVpX >= -8 && oldCaretVpX <= vpW + 8 && oldCaretVpY >= -8 && oldCaretVpY <= vpH + 8) {
+            vpX = Math.max(0, Math.min(vpW, oldCaretVpX));
+            vpY = Math.max(0, Math.min(vpH, oldCaretVpY));
+          }
+        }
+      }
+    }
+
+    const oldCenterX = prev.contentWidth / 2;
+    const newCenterX = contentTotalWidth / 2;
+    const oldDocX = oldScrollLeft + vpX;
+    const newDocX = newCenterX + (oldDocX - oldCenterX) * scaleRatio;
+    const targetLeft = newDocX - (vpX + panX);
+
+    const oldDocY = oldScrollTop + vpY;
+    let newDocY: number;
+    if (prev.rowTops.length === 0 || oldDocY < prev.rowTops[0]) {
+      const baseTop = rowTops[0] ?? CANVAS_PAD;
+      const prevBaseTop = prev.rowTops[0] ?? CANVAS_PAD;
+      newDocY = baseTop - (prevBaseTop - oldDocY) * scaleRatio;
+    } else {
+      let oldRowIdx = prev.rowTops.length - 1;
+      for (let r = 0; r < prev.rowTops.length; r++) {
+        const nextRowTop = r + 1 < prev.rowTops.length ? prev.rowTops[r + 1] : Infinity;
+        if (oldDocY < nextRowTop) {
+          oldRowIdx = r;
+          break;
+        }
+      }
+      const anchorPageIdx = Math.min(Math.max(0, pagesDataRef.current.length - 1), oldRowIdx * prev.columnCount);
+      const relY = (oldDocY - prev.rowTops[oldRowIdx]) / Math.max(1, prev.rowHeights[oldRowIdx] ?? 1);
+      const newRowIdx = Math.min(Math.max(0, rowTops.length - 1), Math.floor(anchorPageIdx / columnCount));
+      newDocY = (rowTops[newRowIdx] ?? CANVAS_PAD) + relY * (rowHeights[newRowIdx] ?? 1);
+    }
+    const targetTop = newDocY - (vpY + panY);
+
+    const maxLeft = Math.max(0, container.scrollWidth - vpW);
+    const maxTop = Math.max(0, container.scrollHeight - vpH);
+    const clampedLeft = Math.min(maxLeft, Math.max(0, targetLeft));
+    const clampedTop = Math.min(maxTop, Math.max(0, targetTop));
+
+    container.scrollLeft = clampedLeft;
+    container.scrollTop = clampedTop;
+    if (rulerContainerRef.current) {
+      rulerContainerRef.current.scrollLeft = clampedLeft;
+    }
+    lastKnownScrollRef.current = { left: clampedLeft, top: clampedTop };
+
+    prevCommittedLayoutRef.current = currentMetrics;
+  }, [
+    actualZoom,
+    calibrationScale,
+    contentTotalWidth,
+    rowTops,
+    rowHeights,
+    columnCount,
+    GAP,
+    CANVAS_PAD,
+    width,
+    height,
+    rowVirtualizer,
+  ]);
 
   const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const container = e.currentTarget;
     const newScrollTop = container.scrollTop;
+    lastKnownScrollRef.current = { left: container.scrollLeft, top: newScrollTop };
 
     // Mark active user scrolling with auto-reset timer (never lock/blur editing on scroll)
     isUserScrollingRef.current = true;

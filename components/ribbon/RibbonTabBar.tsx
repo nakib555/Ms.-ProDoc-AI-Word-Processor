@@ -162,9 +162,17 @@ export const RibbonTabBar: React.FC<RibbonTabBarProps> = React.memo(({ activeTab
 
   useEffect(() => {
     if (activeTab && scrollContainerRef.current) {
+      const CONTEXTUAL_LABELS: Partial<Record<RibbonTab, string>> = {
+        [RibbonTab.HEADER_FOOTER]: 'Header & Footer',
+        [RibbonTab.TABLE_DESIGN]: 'Table Design',
+        [RibbonTab.TABLE_LAYOUT]: 'Table Layout',
+        [RibbonTab.EQUATION]: 'Equation',
+        [RibbonTab.SMARTART_DESIGN]: 'SmartArt Design',
+        [RibbonTab.SHAPE_FORMAT]: 'Shape Format',
+      };
       const buttons = Array.from(scrollContainerRef.current.children) as HTMLElement[];
       const activeConfig = PRIMARY_TABS.find(t => t.tab === activeTab);
-      const labelToFind = activeConfig ? activeConfig.label : activeTab;
+      const labelToFind = activeConfig ? activeConfig.label : (CONTEXTUAL_LABELS[activeTab] || activeTab);
       const activeButton = buttons.find(btn => btn.textContent?.includes(labelToFind));
       
       if (activeButton && typeof activeButton.scrollIntoView === 'function') {
