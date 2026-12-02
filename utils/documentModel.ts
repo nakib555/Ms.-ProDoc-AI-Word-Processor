@@ -213,6 +213,8 @@ export interface JSONDocumentModel {
   bookmarks?: DocumentBookmark[];
   footnotes?: DocumentFootnote[];
   endnotes?: DocumentEndnote[];
+  headerContent?: string;
+  footerContent?: string;
   operations?: DocumentOperation[];
   revisionHistory?: DocumentRevision[];
 }
@@ -2667,35 +2669,43 @@ defaultSerializerRegistry.register({
   }
 });
 
-// 4. DOCX Serializer (Future growth path)
+// 4. DOCX / Word HTML Synchronous Serializer (async full OOXML ZIP lives in utils/exportEngine.ts)
 defaultSerializerRegistry.register({
   id: 'docx',
   name: 'DOCX Document Serializer',
-  version: '1.0.0',
+  version: '2.0.0',
   capabilities: {
     supportsTables: true,
     supportsMath: true,
     supportsComments: true,
     supportsImages: true
   },
-  serialize() {
-    return new Blob(['[DOCX Binary Representation Placeholder]'], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  serialize(model) {
+    const bodyHtml = jsonDocumentToHtml(model);
+    const title = model?.metadata?.title || 'Document';
+    const docHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${title}</title></head><body>${bodyHtml}</body></html>`;
+    return new Blob([docHtml], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   }
 });
 
-// 5. PDF Serializer (Future growth path)
+// 5. PDF Synchronous Fallback Serializer (full pure-vector PDF engine lives in utils/vectorPdfEngine.ts)
 defaultSerializerRegistry.register({
   id: 'pdf',
   name: 'PDF Document Serializer',
-  version: '1.0.0',
+  version: '2.0.0',
   capabilities: {
     supportsTables: true,
     supportsMath: true,
     supportsComments: false,
     supportsImages: true
   },
-  serialize() {
-    return new Blob(['[PDF Binary Representation Placeholder]'], { type: 'application/pdf' });
+  serialize(model) {
+    const text = jsonDocumentToMarkdown(model || { metadata: { title: 'Document', version: '1.0', author: 'User', created: '', lastModified: '' }, pages: [] } as JSONDocumentModel)
+      .replace(/[()\\]/g, '\\$&')
+      .slice(0, 4000);
+    const stream = `BT /F1 11 Tf 72 720 Td (${text.replace(/\r?\n/g, ' ')}) Tj ET`;
+    const pdfContent = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n4 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream\nendobj\n5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\nxref\n0 6\n0000000000 65535 f \ntrailer << /Size 6 /Root 1 0 R >>\nstartxref\n0\n%%EOF`;
+    return new Blob([pdfContent], { type: 'application/pdf' });
   }
 });
 

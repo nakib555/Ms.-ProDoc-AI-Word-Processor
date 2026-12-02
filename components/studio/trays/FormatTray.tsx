@@ -11,15 +11,8 @@ import { StudioButtonGroup } from '../common/StudioButtonGroup';
 import { StudioDivider } from '../common/StudioDivider';
 import { StudioDropdown, StudioDropdownItem } from '../common/StudioDropdown';
 import { FONTS, FONT_SIZES } from '../../../constants';
-
-const PALETTE_COLORS = [
-  '#000000', '#475569', '#dc2626', '#ea580c', '#d97706', 
-  '#16a34a', '#0284c7', '#4f46e5', '#7c3aed', '#db2777'
-];
-
-const HIGHLIGHT_COLORS = [
-  'transparent', '#fef08a', '#bbf7d0', '#bae6fd', '#fbcfe8', '#fed7aa', '#e2e8f0'
-];
+import { WordColorPicker, normalizeHex } from '../../common/WordColorPicker';
+import { LineSpacingPreviewSvg } from '../../common/WordPreviewIcons';
 
 const LINE_SPACING_OPTIONS = [
   { id: '1.0', label: 'Single (1.0)', value: '1' },
@@ -34,6 +27,8 @@ export const FormatTray: React.FC = () => {
   const [currentFontSize, setCurrentFontSize] = useState('11');
   const [activeBlockTag, setActiveBlockTag] = useState('p');
   const [activeLineSpacing, setActiveLineSpacing] = useState('1.15');
+  const [activeFontColor, setActiveFontColor] = useState('#000000');
+  const [activeHighlightColor, setActiveHighlightColor] = useState('#ffff00');
   const [activeFormats, setActiveFormats] = useState({
     bold: false,
     italic: false,
@@ -98,6 +93,15 @@ export const FormatTray: React.FC = () => {
           const parsed = String(attrs.fontSize).replace(/pt|px/gi, '').trim();
           if (parsed) setCurrentFontSize(parsed);
         }
+        if (attrs?.color) {
+          const hex = normalizeHex(String(attrs.color));
+          if (hex.startsWith('#')) setActiveFontColor(hex);
+        }
+        const hlAttrs = editor.getAttributes('highlight');
+        if (hlAttrs?.color) {
+          const hex = normalizeHex(String(hlAttrs.color));
+          if (hex.startsWith('#')) setActiveHighlightColor(hex);
+        }
       } else {
         const font = document.queryCommandValue('fontName')?.replace(/['"]/g, '');
         if (font && FONTS.includes(font)) setCurrentFont(font);
@@ -112,6 +116,11 @@ export const FormatTray: React.FC = () => {
         const block = el?.closest('p, h1, h2, h3, li, blockquote, pre') as HTMLElement | null;
         if (block?.style.lineHeight) {
           setActiveLineSpacing(block.style.lineHeight);
+        }
+        if (el) {
+          const comp = window.getComputedStyle(el);
+          const hexColor = normalizeHex(comp.color);
+          if (hexColor.startsWith('#')) setActiveFontColor(hexColor);
         }
       }
     } catch {
@@ -237,6 +246,7 @@ export const FormatTray: React.FC = () => {
   const lineSpacingItems: StudioDropdownItem[] = LINE_SPACING_OPTIONS.map(opt => ({
     id: opt.id,
     label: opt.label,
+    preview: <LineSpacingPreviewSvg value={Number(opt.id)} className="w-4 h-4 shrink-0" />,
     active: activeLineSpacing === opt.value || activeLineSpacing === opt.id,
     onClick: () => {
       setActiveLineSpacing(opt.value);
@@ -361,60 +371,52 @@ export const FormatTray: React.FC = () => {
       {/* Text Color Popover */}
       <StudioDropdown
         icon={Palette}
+        indicatorColor={activeFontColor}
         size="sm"
         title="Font Color"
+        menuClassName="!p-0"
         customContent={(close) => (
-          <div className="p-2 w-48">
-            <div className="text-[11px] font-semibold text-slate-500 mb-1.5">Color Palette</div>
-            <div className="grid grid-cols-5 gap-1.5">
-              {PALETTE_COLORS.map(color => (
-                <button
-                  key={color}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    executeCommand('foreColor', color);
-                    close();
-                  }}
-                  className="w-6 h-6 rounded-md border border-slate-200/60 dark:border-slate-700 hover:scale-110 transition-transform cursor-pointer shadow-xs"
-                  style={{ backgroundColor: color }}
-                  title={color}
-                  aria-label={`Set font color ${color}`}
-                />
-              ))}
-            </div>
-          </div>
+          <WordColorPicker
+            variant="font"
+            compact
+            title="Font Color"
+            currentColor={activeFontColor}
+            onSelectColor={(color) => {
+              setActiveFontColor(color);
+              executeCommand('foreColor', color);
+            }}
+            onClearColor={() => {
+              setActiveFontColor('#000000');
+              executeCommand('foreColor', '#000000');
+            }}
+            onClose={close}
+          />
         )}
       />
 
       {/* Highlight Color Popover */}
       <StudioDropdown
         icon={Highlighter}
+        indicatorColor={activeHighlightColor === 'transparent' ? undefined : activeHighlightColor}
         size="sm"
         title="Highlight Color"
+        menuClassName="!p-0"
         customContent={(close) => (
-          <div className="p-2 w-44">
-            <div className="text-[11px] font-semibold text-slate-500 mb-1.5">Highlight</div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {HIGHLIGHT_COLORS.map(color => (
-                <button
-                  key={color}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    executeCommand('hiliteColor', color);
-                    close();
-                  }}
-                  className={`w-6 h-6 rounded-md border border-slate-300 dark:border-slate-700 hover:scale-110 transition-transform cursor-pointer shadow-xs ${color === 'transparent' ? 'relative bg-white text-[9px] text-slate-400 flex items-center justify-center font-bold' : ''}`}
-                  style={{ backgroundColor: color }}
-                  title={color === 'transparent' ? 'None' : color}
-                  aria-label={color === 'transparent' ? 'Clear highlight' : `Set highlight ${color}`}
-                >
-                  {color === 'transparent' && '∅'}
-                </button>
-              ))}
-            </div>
-          </div>
+          <WordColorPicker
+            variant="highlight"
+            compact
+            title="Text Highlight Color"
+            currentColor={activeHighlightColor}
+            onSelectColor={(color) => {
+              setActiveHighlightColor(color);
+              executeCommand('hiliteColor', color);
+            }}
+            onClearColor={() => {
+              setActiveHighlightColor('transparent');
+              executeCommand('hiliteColor', 'transparent');
+            }}
+            onClose={close}
+          />
         )}
       />
 

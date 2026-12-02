@@ -16,8 +16,7 @@ import { getPhysicalDimensions } from '../../../../../utils/measurement';
 import { PageConfig, ExportType } from '../../../../../types';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { generatePdfPrint, calculatePrintMargins } from '../../../../../utils/printUtils';
-import TurndownService from 'turndown';
-import { htmlToJSONDocument } from '../../../../../utils/documentModel';
+import { buildExportArtifact, triggerArtifactDownload } from '../../../../../utils/exportEngine';
 import { computeAnchoredPopover } from '../../../../../utils/viewportPosition';
 import { announceSmartMenuOpen, subscribeSmartMenuOpen } from '../../../../../utils/smartMenuCoordinator';
 
@@ -637,6 +636,7 @@ const SmartFileNameInput: React.FC<{
     };
 
     const ext = exportType === 'pdf' ? 'pdf'
+              : exportType === 'docx' ? 'docx'
               : exportType === 'doc' ? 'doc'
               : exportType === 'rtf' ? 'rtf'
               : exportType === 'html' ? 'html'
@@ -826,11 +826,12 @@ const PrintSettingsPanel: React.FC<{
                         onChange={(v: any) => setExportType(v)}
                         options={[
                             { value: 'pdf', label: 'PDF Document (.pdf)' },
-                            { value: 'doc', label: 'Word Document (.doc)' },
+                            { value: 'docx', label: 'Word Document (.docx)' },
+                            { value: 'doc', label: 'Word 97-2003 Document (.doc)' },
                             { value: 'rtf', label: 'Rich Text Format (.rtf)' },
                             { value: 'html', label: 'Web Page (.html)' },
-                            { value: 'txt', label: 'Plain Text (.txt)' },
                             { value: 'md', label: 'Markdown (.md)' },
+                            { value: 'txt', label: 'Plain Text (.txt)' },
                             { value: 'json', label: 'JSON Data (.json)' }
                         ]}
                         icon={Download}
@@ -929,9 +930,16 @@ const PrintSettingsPanel: React.FC<{
                     </>
                 ) : (
                     <div className="p-4 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/50 rounded-xl space-y-1.5 animate-in fade-in slide-in-from-top-1 duration-200">
-                        <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">Flowable Format Info</p>
+                        <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
+                            {exportType === 'docx' || exportType === 'doc' || exportType === 'rtf'
+                              ? 'Word & Rich Text Export'
+                              : 'Flowable Format Info'}
+                        </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                            Formats like <strong>{exportType.toUpperCase()}</strong> do not have pagination, margins, or orientation parameters. They will export your document text and structure directly to your computer.
+                            {exportType === 'docx' || exportType === 'doc' || exportType === 'rtf'
+                              ? <>Exports as <strong>{exportType.toUpperCase()}</strong> with full formatting, tables, lists, footnotes, headers/footers, and your document page setup.</>
+                              : <>Formats like <strong>{exportType.toUpperCase()}</strong> do not have pagination, margins, or orientation parameters. They will export your document text and structure directly to your computer.</>
+                            }
                         </p>
                     </div>
                 )}
@@ -960,8 +968,10 @@ const PrintSettingsPanel: React.FC<{
                                 ) : 'Preparing Export...'
                             ) : exportType === 'pdf' ? (
                                 'Export / Download PDF (.pdf)'
+                            ) : exportType === 'docx' ? (
+                                'Export Word Document (.docx)'
                             ) : exportType === 'doc' ? (
-                                'Export Word Document (.doc)'
+                                'Export Word 97-2003 (.doc)'
                             ) : exportType === 'rtf' ? (
                                 'Export Rich Text Format (.rtf)'
                             ) : exportType === 'html' ? (
@@ -995,7 +1005,7 @@ const PrintSettingsPanel: React.FC<{
 };
 
 export const PrintModal: React.FC = () => {
-  const { content, pageConfig: globalConfig, headerContent, footerContent, documentTitle, setPageConfig, currentPage, viewMode, setViewMode, showToast } = useEditor();
+  const { content, pageConfig: globalConfig, headerContent, footerContent, footnotes, endnotes, documentTitle, setPageConfig, currentPage, showToast } = useEditor();
   const { closeModal } = useFileTab();
   
   const [mobileTab, setMobileTab] = useState<'settings' | 'preview'>('settings');
@@ -1090,6 +1100,7 @@ export const PrintModal: React.FC = () => {
   }, [documentScope, localConfig, headerContent, footerContent]);
 
   const handleBatchExport = async () => {
+    if (exportType === 'pdf') return;
     const savedDocs = JSON.parse(localStorage.getItem('saved_documents') || '{}');
     const docNames = Object.keys(savedDocs);
     if (docNames.length === 0) {
@@ -1106,56 +1117,25 @@ export const PrintModal: React.FC = () => {
         const currentTitle = name;
         const currentConfig = doc.documentModel?.pageConfig || localConfig;
 
-        let data = currentContent;
-        let mime = 'text/html';
-        let fileExt = 'html';
-
-        if (exportType === 'html') {
-          data = `<!DOCTYPE html><html><head>    <meta charset="utf-8">    <title>${currentTitle}</title>    <style>        body { font-family: Inter, sans-serif; padding: 40px; max-width: 800px; margin: 0 auto; line-height: 1.6; }        table { border-collapse: collapse; width: 100%; margin-bottom: 1rem; }        th, td { border: 1px solid #ddd; padding: 8px; }        img { max-width: 100%; height: auto; }        blockquote { border-left: 4px solid #ccc; margin: 0; padding-left: 16px; color: #666; }    </style></head><body>    ${currentContent}</body></html>`;
-        } else if (exportType === 'doc') {
-          data = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${currentTitle}</title></head><body>${currentContent}</body></html>`;
-          mime = 'application/msword';
-          fileExt = 'doc';
-        } else if (exportType === 'txt') {
-          const temp = document.createElement('div');
-          temp.innerHTML = currentContent;
-          data = temp.innerText;
-          mime = 'text/plain';
-          fileExt = 'txt';
-        } else if (exportType === 'md') {
-          const turndownService = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
-          data = turndownService.turndown(currentContent);
-          mime = 'text/markdown';
-          fileExt = 'md';
-        } else if (exportType === 'json') {
-          const docModel = doc.documentModel || htmlToJSONDocument(currentContent, currentTitle, currentConfig);
-          data = JSON.stringify(docModel, null, 2);
-          mime = 'application/json';
-          fileExt = 'json';
-        } else if (exportType === 'rtf') {
-          const temp = document.createElement('div');
-          temp.innerHTML = currentContent;
-          data = `{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fnil\\fcharset0 Arial;}}\r\n\\viewkind4\\uc1\\pard\\lang1033\\f0\\fs22 ${temp.innerText.replace(/\n/g, '\\par\r\n')}}`;
-          mime = 'application/rtf';
-          fileExt = 'rtf';
-        }
-
-        const blob = new Blob([data], { type: mime });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${currentTitle}.${fileExt}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        const artifact = await buildExportArtifact(exportType, currentContent, {
+          title: currentTitle,
+          pageConfig: currentConfig,
+          headerContent: doc.documentModel?.headerContent ?? headerContent,
+          footerContent: doc.documentModel?.footerContent ?? footerContent,
+          footnotes: doc.documentModel?.footnotes,
+          endnotes: doc.documentModel?.endnotes,
+          documentModel: doc.documentModel || null,
+        });
+        triggerArtifactDownload(artifact);
 
         if (i < docNames.length - 1) {
-          await new Promise(resolve => setTimeout(resolve, 600));
+          await new Promise(resolve => setTimeout(resolve, 450));
         }
       }
+      showToast(`Exported ${docNames.length} documents as .${exportType}`, 'success');
     } catch (e) {
       console.error("Batch export error:", e);
+      showToast('Batch export failed. Please try again.', 'error');
     } finally {
       setIsPreparingPrint(false);
     }
@@ -1176,6 +1156,7 @@ export const PrintModal: React.FC = () => {
                           range: 'all',
                           batchPrintContainerId: 'prodoc-batch-print-container',
                           documentTitle: 'All_Documents',
+                          copies,
                           onProgress: (percent, current, total) => {
                               setPdfProgress({ percent, current, total });
                           }
@@ -1183,7 +1164,6 @@ export const PrintModal: React.FC = () => {
                   );
                   closeModal();
               } else {
-                  // Update global config to match local print settings
                   setPageConfig(localConfig);
      
                   await generatePdfPrint(
@@ -1196,6 +1176,7 @@ export const PrintModal: React.FC = () => {
                           pages: customPages,
                           currentPage: currentPage,
                           documentTitle: documentTitle || 'document',
+                          copies,
                           onProgress: (percent, current, total) => {
                               setPdfProgress({ percent, current, total });
                           }
@@ -1208,52 +1189,22 @@ export const PrintModal: React.FC = () => {
                   await handleBatchExport();
                   closeModal();
               } else {
-                  let data = content;
-                  let mime = 'text/html';
-                  let ext = 'html';
-                  if (exportType === 'html') {
-                      data = `<!DOCTYPE html><html><head>    <meta charset="utf-8">    <title>${documentTitle}</title>    <style>        body { font-family: Inter, sans-serif; padding: 40px; max-width: 800px; margin: 0 auto; line-height: 1.6; }        table { border-collapse: collapse; width: 100%; margin-bottom: 1rem; }        th, td { border: 1px solid #ddd; padding: 8px; }        img { max-width: 100%; height: auto; }        blockquote { border-left: 4px solid #ccc; margin: 0; padding-left: 16px; color: #666; }    </style></head><body>    ${content}</body></html>`;
-                  } else if (exportType === 'doc') {
-                      data = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset='utf-8'><title>${documentTitle}</title></head><body>${content}</body></html>`;
-                      mime = 'application/msword';
-                      ext = 'doc';
-                  } else if (exportType === 'txt') {
-                      const temp = document.createElement('div');
-                      temp.innerHTML = content;
-                      data = temp.innerText;
-                      mime = 'text/plain';
-                      ext = 'txt';
-                  } else if (exportType === 'md') {
-                      const turndownService = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced' });
-                      data = turndownService.turndown(content);
-                      mime = 'text/markdown';
-                      ext = 'md';
-                  } else if (exportType === 'json') {
-                      const docModel = htmlToJSONDocument(content, documentTitle, pageConfig);
-                      data = JSON.stringify(docModel, null, 2);
-                      mime = 'application/json';
-                      ext = 'json';
-                  } else if (exportType === 'rtf') {
-                      const temp = document.createElement('div');
-                      temp.innerHTML = content;
-                      data = `{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fnil\\fcharset0 Arial;}}\r\n\\viewkind4\\uc1\\pard\\lang1033\\f0\\fs22 ${temp.innerText.replace(/\n/g, '\\par\r\n')}}`;
-                      mime = 'application/rtf';
-                      ext = 'rtf';
-                  }
-                  const blob = new Blob([data], { type: mime });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `${documentTitle || 'document'}.${ext}`;
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  URL.revokeObjectURL(url);
+                  const artifact = await buildExportArtifact(exportType, content, {
+                    title: documentTitle || 'Document',
+                    pageConfig: localConfig,
+                    headerContent,
+                    footerContent,
+                    footnotes,
+                    endnotes,
+                  });
+                  triggerArtifactDownload(artifact);
+                  showToast(`Exported "${artifact.filename}" successfully.`, 'success');
                   closeModal();
               }
           }
       } catch (e) {
           console.error("Export error:", e);
+          showToast('Export failed. Please verify the document and try again.', 'error');
       } finally {
           setIsPreparingPrint(false);
           setPdfProgress(null);
@@ -1384,6 +1335,7 @@ export const PrintModal: React.FC = () => {
                     <div 
                         key={index} 
                         className="prodoc-page-wrapper"
+                        data-page-config={encodeURIComponent(JSON.stringify(page.config))}
                         style={{
                             pageBreakAfter: 'always',
                             breakAfter: 'page'

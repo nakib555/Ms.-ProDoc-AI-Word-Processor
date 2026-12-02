@@ -16,6 +16,7 @@ export interface PrintOptions {
     forceVectorPdf?: boolean;
     autoDownload?: boolean;
     returnBlob?: boolean;
+    copies?: number;
 }
 
 /**
@@ -163,6 +164,16 @@ export const generatePdfPrint = async (
                         const clone = sheet.cloneNode(true) as HTMLElement;
                         clone.className = 'prodoc-print-page-wrapper';
                         clone.style.display = 'block';
+                        const encodedCfg = sheet.getAttribute('data-page-config');
+                        if (encodedCfg) {
+                            try {
+                                (clone as unknown as { __pageConfig?: PageConfig }).__pageConfig = JSON.parse(decodeURIComponent(encodedCfg));
+                            } catch {
+                                // fallback to shared config
+                            }
+                        } else if ((sheet as unknown as { __pageConfig?: PageConfig }).__pageConfig) {
+                            (clone as unknown as { __pageConfig?: PageConfig }).__pageConfig = (sheet as unknown as { __pageConfig?: PageConfig }).__pageConfig;
+                        }
                         portalEl!.appendChild(clone);
                     });
                 }

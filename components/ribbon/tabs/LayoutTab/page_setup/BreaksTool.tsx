@@ -1,10 +1,11 @@
 
 import React from 'react';
-import { Scissors, PanelTop, Columns, WrapText, MoreHorizontal, FilePlus, ArrowRight } from 'lucide-react';
+import { Scissors } from 'lucide-react';
 import { useEditor } from '../../../../../contexts/EditorContext';
 import { useLayoutTab } from '../LayoutTabContext';
 import { DropdownButton } from '../common/LayoutTools';
 import { MenuPortal } from '../../../common/MenuPortal';
+import { BreakPreviewSvg } from '../../../../common/WordPreviewIcons';
 
 export const BreaksTool: React.FC = () => {
   const { executeCommand, pageConfig } = useEditor();
@@ -12,12 +13,7 @@ export const BreaksTool: React.FC = () => {
   const menuId = 'breaks';
 
   const insertSectionBreak = (type: 'nextPage' | 'continuous', newConfig?: any) => {
-      // Create a section break marker. It holds the NEW configuration for the FOLLOWING content.
-      // We start with current config, allowing overrides (e.g. landscape)
       const nextConfig = { ...pageConfig, ...newConfig };
-      
-      // We don't store the full config blob if not needed, but robust engine supports full override
-      // Just storing changes to keep it clean if possible, but full is safer.
       const configStr = encodeURIComponent(JSON.stringify(nextConfig));
       
       const html = `<div class="prodoc-section-break" data-type="${type}" data-config="${configStr}" style="border-top: 2px dashed #94a3b8; margin: 1em 0; color: #64748b; font-size: 10px; text-align: center; user-select: none;" contenteditable="false">::: Section Break (${type === 'nextPage' ? 'Next Page' : 'Continuous'}) :::</div><p><br/></p>`;
@@ -34,30 +30,54 @@ export const BreaksTool: React.FC = () => {
              label="Breaks" 
              iconClassName="text-blue-600 dark:text-blue-400"
          />
-         <MenuPortal id={menuId} activeMenu={activeMenu} triggerElement={triggerElement} menuPos={menuPos} closeMenu={closeMenu} width={220}>
-             <div className="p-2">
-                 <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Page Breaks</div>
-                 <button onClick={() => { executeCommand('pageBreak'); closeMenu(); }} className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 mb-1 group">
-                     <PanelTop size={14} className="text-slate-400 group-hover:text-blue-600"/> Page
+         <MenuPortal id={menuId} activeMenu={activeMenu} triggerElement={triggerElement} menuPos={menuPos} closeMenu={closeMenu} width={254} title="Breaks">
+             <div className="p-2 space-y-1">
+                 <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider px-1 mb-1">Page Breaks</div>
+                 <button type="button" onClick={() => { executeCommand('pageBreak'); closeMenu(); }} className="w-full text-left px-2.5 py-2 md:py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2.5 group">
+                     <BreakPreviewSvg kind="page" className="w-6 h-6 shrink-0" />
+                     <div>
+                       <div className="font-semibold">Page</div>
+                       <div className="text-[10px] text-slate-400">Start the next page here</div>
+                     </div>
                  </button>
-                 <button onClick={() => { executeCommand('columnBreak'); closeMenu(); }} className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 mb-1 group">
-                     <Columns size={14} className="text-slate-400 group-hover:text-blue-600"/> Column
+                 <button type="button" onClick={() => { executeCommand('columnBreak'); closeMenu(); }} className="w-full text-left px-2.5 py-2 md:py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2.5 group">
+                     <BreakPreviewSvg kind="column" className="w-6 h-6 shrink-0" />
+                     <div>
+                       <div className="font-semibold">Column</div>
+                       <div className="text-[10px] text-slate-400">Continue in the next column</div>
+                     </div>
                  </button>
-                 <button onClick={() => { executeCommand('textWrappingBreak'); closeMenu(); }} className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 group">
-                     <WrapText size={14} className="text-slate-400 group-hover:text-blue-600"/> Text Wrapping
+                 <button type="button" onClick={() => { executeCommand('textWrappingBreak'); closeMenu(); }} className="w-full text-left px-2.5 py-2 md:py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2.5 group">
+                     <BreakPreviewSvg kind="wrap" className="w-6 h-6 shrink-0" />
+                     <div>
+                       <div className="font-semibold">Text Wrapping</div>
+                       <div className="text-[10px] text-slate-400">Separate text around objects</div>
+                     </div>
                  </button>
                  
-                 <div className="border-t border-slate-100 dark:border-slate-700 my-2"></div>
+                 <div className="border-t border-slate-100 dark:border-slate-700 my-1.5"></div>
                  
-                 <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Section Breaks</div>
-                 <button onClick={() => insertSectionBreak('nextPage')} className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 mb-1 group">
-                     <ArrowRight size={14} className="text-slate-400 group-hover:text-orange-600"/> Next Page
+                 <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider px-1 mb-1">Section Breaks</div>
+                 <button type="button" onClick={() => insertSectionBreak('nextPage')} className="w-full text-left px-2.5 py-2 md:py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2.5 group">
+                     <BreakPreviewSvg kind="nextPage" className="w-6 h-6 shrink-0" />
+                     <div>
+                       <div className="font-semibold">Next Page</div>
+                       <div className="text-[10px] text-slate-400">New section on next page</div>
+                     </div>
                  </button>
-                 <button onClick={() => insertSectionBreak('continuous')} className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 group mb-1">
-                     <MoreHorizontal size={14} className="text-slate-400 group-hover:text-orange-600"/> Continuous
+                 <button type="button" onClick={() => insertSectionBreak('continuous')} className="w-full text-left px-2.5 py-2 md:py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2.5 group">
+                     <BreakPreviewSvg kind="continuous" className="w-6 h-6 shrink-0" />
+                     <div>
+                       <div className="font-semibold">Continuous</div>
+                       <div className="text-[10px] text-slate-400">New section on same page</div>
+                     </div>
                  </button>
-                 <button onClick={() => insertSectionBreak('nextPage', { orientation: pageConfig.orientation === 'portrait' ? 'landscape' : 'portrait' })} className="w-full text-left px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2 group">
-                     <FilePlus size={14} className="text-slate-400 group-hover:text-orange-600"/> Next Page (Flip Orientation)
+                 <button type="button" onClick={() => insertSectionBreak('nextPage', { orientation: pageConfig.orientation === 'portrait' ? 'landscape' : 'portrait' })} className="w-full text-left px-2.5 py-2 md:py-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-xs text-slate-700 dark:text-slate-200 flex items-center gap-2.5 group">
+                     <BreakPreviewSvg kind="flipOrientation" className="w-6 h-6 shrink-0" />
+                     <div>
+                       <div className="font-semibold">Next Page (Flip Orientation)</div>
+                       <div className="text-[10px] text-slate-400">Switch portrait / landscape</div>
+                     </div>
                  </button>
              </div>
          </MenuPortal>

@@ -413,13 +413,77 @@ async function renderElementTreeVector(
       continue;
     }
 
-    // --- 5. Vector Text Nodes ---
+    // --- 5. List Item Markers (ul / ol) ---
+    if (tagName === 'li' && style.listStyleType !== 'none') {
+      const parentList = el.parentElement;
+      const listTag = parentList?.tagName.toLowerCase();
+      let markerText = '•';
+      if (listTag === 'ol') {
+        const siblings = parentList ? Array.from(parentList.children).filter((c) => c.tagName.toLowerCase() === 'li') : [];
+        const idx = Math.max(0, siblings.indexOf(el)) + 1;
+        const lst = (style.listStyleType || 'decimal').toLowerCase();
+        if (lst.includes('lower-alpha')) {
+          markerText = `${String.fromCharCode(96 + ((idx - 1) % 26) + 1)}.`;
+        } else if (lst.includes('upper-alpha')) {
+          markerText = `${String.fromCharCode(64 + ((idx - 1) % 26) + 1)}.`;
+        } else {
+          markerText = `${idx}.`;
+        }
+      }
+      const fsPt = Math.max(6, Math.min(36, pxToPt(parseFloat(style.fontSize) || 14.67)));
+      const textCol = parseCssColor(style.color) || { r: 0, g: 0, b: 0, a: 1 };
+      pdf.saveGraphicsState();
+      pdf.setFont(mapFontFamily(style.fontFamily), 'normal');
+      pdf.setFontSize(fsPt);
+      pdf.setTextColor(textCol.r, textCol.g, textCol.b);
+      pdf.text(markerText, Math.max(12, xPt - 10), yPt + fsPt * 1.05, { align: 'right' });
+      pdf.restoreGraphicsState();
+    }
+
+    // --- 6. Vector Text Nodes ---
     // If the element directly hosts text or is an inline text container
     const isTextLeaf = !el.querySelector('p, h1, h2, h3, h4, h5, h6, table, blockquote, pre');
     if (isTextLeaf) {
       await renderTextElementVector(pdf, el, style, pageRect, scaleX, scaleY);
     }
   }
+}
+
+/**
+ * Applies solid / dashed / dotted / double border stroke onto active jsPDF edge
+ */
+function strokeBorderLine(
+  pdf: jsPDF,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  widthPt: number,
+  lineStyle: string,
+  color: ParsedColor,
+  isHorizontal: boolean,
+  offsetSign: number
+): void {
+  pdf.saveGraphicsState();
+  pdf.setDrawColor(color.r, color.g, color.b);
+  pdf.setLineWidth(widthPt);
+  const pdfWithDash = pdf as unknown as { setLineDashPattern?: (d: number[], p: number) => void };
+  if (lineStyle === 'dashed') {
+    pdfWithDash.setLineDashPattern?.([4, 2], 0);
+  } else if (lineStyle === 'dotted') {
+    pdfWithDash.setLineDashPattern?.([1.2, 2], 0);
+  }
+  pdf.line(x1, y1, x2, y2);
+  if (lineStyle === 'double') {
+    const gap = Math.max(1.5, widthPt * 1.1) * offsetSign;
+    pdf.setLineWidth(Math.max(0.4, widthPt * 0.55));
+    if (isHorizontal) {
+      pdf.line(x1, y1 + gap, x2, y2 + gap);
+    } else {
+      pdf.line(x1 + gap, y1, x2 + gap, y2);
+    }
+  }
+  pdf.restoreGraphicsState();
 }
 
 /**
@@ -434,49 +498,193 @@ function renderElementBordersVector(
   w: number,
   h: number
 ): void {
-  // Border Top
   const bTopWidth = pxToPt(parseFloat(style.borderTopWidth) || 0);
   if (bTopWidth > 0 && style.borderTopStyle !== 'none') {
     const c = parseCssColor(style.borderTopColor) || { r: 200, g: 200, b: 200, a: 1 };
-    pdf.saveGraphicsState();
-    pdf.setDrawColor(c.r, c.g, c.b);
-    pdf.setLineWidth(bTopWidth);
-    pdf.line(x, y, x + w, y);
-    pdf.restoreGraphicsState();
+    strokeBorderLine(pdf, x, y, x + w, y, bTopWidth, style.borderTopStyle, c, true, 1);
   }
 
-  // Border Bottom
   const bBottomWidth = pxToPt(parseFloat(style.borderBottomWidth) || 0);
   if (bBottomWidth > 0 && style.borderBottomStyle !== 'none') {
     const c = parseCssColor(style.borderBottomColor) || { r: 200, g: 200, b: 200, a: 1 };
-    pdf.saveGraphicsState();
-    pdf.setDrawColor(c.r, c.g, c.b);
-    pdf.setLineWidth(bBottomWidth);
-    pdf.line(x, y + h, x + w, y + h);
-    pdf.restoreGraphicsState();
+    strokeBorderLine(pdf, x, y + h, x + w, y + h, bBottomWidth, style.borderBottomStyle, c, true, -1);
   }
 
-  // Border Left
   const bLeftWidth = pxToPt(parseFloat(style.borderLeftWidth) || 0);
   if (bLeftWidth > 0 && style.borderLeftStyle !== 'none') {
     const c = parseCssColor(style.borderLeftColor) || { r: 200, g: 200, b: 200, a: 1 };
-    pdf.saveGraphicsState();
-    pdf.setDrawColor(c.r, c.g, c.b);
-    pdf.setLineWidth(bLeftWidth);
-    pdf.line(x, y, x, y + h);
-    pdf.restoreGraphicsState();
+    strokeBorderLine(pdf, x, y, x, y + h, bLeftWidth, style.borderLeftStyle, c, false, 1);
   }
 
-  // Border Right
   const bRightWidth = pxToPt(parseFloat(style.borderRightWidth) || 0);
   if (bRightWidth > 0 && style.borderRightStyle !== 'none') {
     const c = parseCssColor(style.borderRightColor) || { r: 200, g: 200, b: 200, a: 1 };
-    pdf.saveGraphicsState();
-    pdf.setDrawColor(c.r, c.g, c.b);
-    pdf.setLineWidth(bRightWidth);
-    pdf.line(x + w, y, x + w, y + h);
-    pdf.restoreGraphicsState();
+    strokeBorderLine(pdf, x + w, y, x + w, y + h, bRightWidth, style.borderRightStyle, c, false, -1);
   }
+}
+
+interface InlineVectorRun {
+  text: string;
+  fontFam: 'helvetica' | 'times' | 'courier';
+  fontSty: 'normal' | 'bold' | 'italic' | 'bolditalic';
+  fontSizePt: number;
+  color: ParsedColor;
+  bgColor: ParsedColor | null;
+  underline: boolean;
+  strike: boolean;
+  baselineShift: 'normal' | 'sub' | 'super';
+}
+
+function collectInlineRuns(el: HTMLElement, baseStyle: CSSStyleDeclaration): InlineVectorRun[] {
+  const baseFam = mapFontFamily(baseStyle.fontFamily);
+  const baseSty = mapFontStyle(baseStyle.fontWeight, baseStyle.fontStyle);
+  const basePt = Math.max(5, Math.min(72, pxToPt(parseFloat(baseStyle.fontSize) || 11)));
+  const baseCol = parseCssColor(baseStyle.color) || { r: 0, g: 0, b: 0, a: 1 };
+  const baseDec = (baseStyle.textDecorationLine || baseStyle.textDecoration || '').toLowerCase();
+
+  const runs: InlineVectorRun[] = [];
+
+  const walk = (node: Node, inherited: Omit<InlineVectorRun, 'text'>) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const txt = node.textContent || '';
+      if (txt) {
+        runs.push({ ...inherited, text: txt });
+      }
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const childEl = node as HTMLElement;
+    const tag = childEl.tagName.toLowerCase();
+    if (tag === 'br') {
+      runs.push({ ...inherited, text: '\n' });
+      return;
+    }
+    const cs = window.getComputedStyle(childEl);
+    let nextFam = inherited.fontFam;
+    if (childEl.style.fontFamily || tag === 'code' || tag === 'kbd' || tag === 'pre') {
+      nextFam = tag === 'code' || tag === 'kbd' || tag === 'pre' ? 'courier' : mapFontFamily(cs.fontFamily);
+    }
+
+    const isBoldTag = tag === 'strong' || tag === 'b';
+    const isItalicTag = tag === 'em' || tag === 'i';
+    let nextSty = mapFontStyle(
+      isBoldTag ? 'bold' : childEl.style.fontWeight || cs.fontWeight || inherited.fontSty,
+      isItalicTag ? 'italic' : childEl.style.fontStyle || cs.fontStyle || inherited.fontSty
+    );
+    if (inherited.fontSty.includes('bold') && !nextSty.includes('bold')) {
+      nextSty = nextSty === 'italic' ? 'bolditalic' : 'bold';
+    }
+    if (inherited.fontSty.includes('italic') && !nextSty.includes('italic')) {
+      nextSty = nextSty === 'bold' ? 'bolditalic' : 'italic';
+    }
+
+    let nextSize = inherited.fontSizePt;
+    if (childEl.style.fontSize) {
+      nextSize = Math.max(5, Math.min(72, pxToPt(parseFloat(cs.fontSize) || nextSize)));
+    }
+
+    const nextColor =
+      childEl.style.color ? parseCssColor(childEl.style.color) || inherited.color : inherited.color;
+    const nextBg =
+      tag === 'mark'
+        ? parseCssColor(childEl.style.backgroundColor || cs.backgroundColor) || { r: 254, g: 240, b: 138, a: 1 }
+        : childEl.style.backgroundColor
+        ? parseCssColor(childEl.style.backgroundColor) || inherited.bgColor
+        : inherited.bgColor;
+
+    const dec = (childEl.style.textDecorationLine || childEl.style.textDecoration || cs.textDecorationLine || '').toLowerCase();
+    const nextUnderline = inherited.underline || tag === 'u' || tag === 'ins' || dec.includes('underline');
+    const nextStrike = inherited.strike || tag === 's' || tag === 'strike' || tag === 'del' || dec.includes('line-through');
+    const nextShift: 'normal' | 'sub' | 'super' =
+      tag === 'sup' ? 'super' : tag === 'sub' ? 'sub' : inherited.baselineShift;
+
+    Array.from(childEl.childNodes).forEach((c) =>
+      walk(c, {
+        fontFam: nextFam,
+        fontSty: nextSty,
+        fontSizePt: nextShift !== 'normal' ? Math.max(5, nextSize * 0.72) : nextSize,
+        color: nextColor,
+        bgColor: nextBg,
+        underline: nextUnderline,
+        strike: nextStrike,
+        baselineShift: nextShift,
+      })
+    );
+  };
+
+  Array.from(el.childNodes).forEach((child) =>
+    walk(child, {
+      fontFam: baseFam,
+      fontSty: baseSty,
+      fontSizePt: basePt,
+      color: baseCol,
+      bgColor: null,
+      underline: baseDec.includes('underline'),
+      strike: baseDec.includes('line-through'),
+      baselineShift: 'normal',
+    })
+  );
+
+  return runs;
+}
+
+function renderMixedRunsLineVector(
+  pdf: jsPDF,
+  runs: InlineVectorRun[],
+  x: number,
+  y: number,
+  width: number,
+  textAlign: string
+): void {
+  const segWidths = runs.map((run) => {
+    pdf.setFont(run.fontFam, run.fontSty);
+    pdf.setFontSize(run.fontSizePt);
+    return pdf.getTextWidth(run.text);
+  });
+  const totalWidth = segWidths.reduce((acc, w) => acc + w, 0);
+
+  let cursorX = x;
+  if (textAlign === 'center') cursorX = x + Math.max(0, (width - totalWidth) / 2);
+  else if (textAlign === 'right') cursorX = x + Math.max(0, width - totalWidth);
+
+  runs.forEach((run, idx) => {
+    const segW = segWidths[idx];
+    const runY =
+      run.baselineShift === 'super'
+        ? y - run.fontSizePt * 0.32
+        : run.baselineShift === 'sub'
+        ? y + run.fontSizePt * 0.22
+        : y;
+
+    if (run.bgColor) {
+      pdf.saveGraphicsState();
+      pdf.setFillColor(run.bgColor.r, run.bgColor.g, run.bgColor.b);
+      pdf.rect(cursorX, runY - run.fontSizePt * 0.85, segW, run.fontSizePt * 1.12, 'F');
+      pdf.restoreGraphicsState();
+    }
+
+    pdf.setFont(run.fontFam, run.fontSty);
+    pdf.setFontSize(run.fontSizePt);
+    pdf.setTextColor(run.color.r, run.color.g, run.color.b);
+    pdf.text(run.text, cursorX, runY);
+
+    if (run.underline) {
+      pdf.saveGraphicsState();
+      pdf.setDrawColor(run.color.r, run.color.g, run.color.b);
+      pdf.setLineWidth(Math.max(0.5, run.fontSizePt * 0.07));
+      pdf.line(cursorX, runY + run.fontSizePt * 0.15, cursorX + segW, runY + run.fontSizePt * 0.15);
+      pdf.restoreGraphicsState();
+    }
+    if (run.strike) {
+      pdf.saveGraphicsState();
+      pdf.setDrawColor(run.color.r, run.color.g, run.color.b);
+      pdf.setLineWidth(Math.max(0.5, run.fontSizePt * 0.07));
+      pdf.line(cursorX, runY - run.fontSizePt * 0.3, cursorX + segW, runY - run.fontSizePt * 0.3);
+      pdf.restoreGraphicsState();
+    }
+
+    cursorX += segW;
+  });
 }
 
 /**
@@ -517,6 +725,23 @@ async function renderTextElementVector(
 
   const elRect = el.getBoundingClientRect();
   const textAlign = style.textAlign || 'left';
+
+  // Detect mixed inline styling inside element (bold/italic/color/mark/underline/sup/sub spans)
+  const hasRichChildren =
+    typeof el.querySelector === 'function' &&
+    Boolean(el.querySelector('strong, b, em, i, u, s, strike, del, mark, sub, sup, span[style], code'));
+
+  if (hasRichChildren) {
+    const runs = collectInlineRuns(el, style);
+    if (runs.length > 0 && !runs.some((r) => r.text.includes('\n'))) {
+      const x = (elRect.left - pageRect.left) * scaleX;
+      const y = (elRect.top - pageRect.top + fontSizePt * 1.05) * scaleY;
+      const w = elRect.width * scaleX;
+      renderMixedRunsLineVector(pdf, runs, x, y, w, textAlign);
+      pdf.restoreGraphicsState();
+      return;
+    }
+  }
 
   // Use Range API to find exact rendered line boxes when supported
   let renderedLines = false;

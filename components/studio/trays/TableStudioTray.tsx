@@ -8,6 +8,7 @@ import { StudioButton } from '../common/StudioButton';
 import { StudioButtonGroup } from '../common/StudioButtonGroup';
 import { StudioDivider } from '../common/StudioDivider';
 import { StudioDropdown } from '../common/StudioDropdown';
+import { WordColorPicker } from '../../common/WordColorPicker';
 import {
   clearSelectedCellHighlights,
   deleteTableColumn,
@@ -21,10 +22,9 @@ import {
   toggleRepeatHeaderRow,
 } from '../../../utils/tableUtils';
 
-const SHADING_COLORS = ['#f8fafc', '#f1f5f9', '#e2e8f0', '#fee2e2', '#fef3c7', '#dcfce7', '#e0e7ff', '#f3e8ff'];
-
 export const TableStudioTray: React.FC = () => {
   const { editor } = useEditor();
+  const [lastShadingColor, setLastShadingColor] = React.useState('#f1f5f9');
 
   const getPrintLayoutTableCell = () => {
     const sel = window.getSelection();
@@ -101,8 +101,10 @@ export const TableStudioTray: React.FC = () => {
   };
 
   const setCellColor = (color: string) => {
+    const clean = color === 'transparent' ? '' : color;
+    setLastShadingColor(color);
     if (editor) {
-      editor.chain().focus().setCellAttribute('style', `background-color: ${color}`).run();
+      editor.chain().focus().setCellAttribute('style', clean ? `background-color: ${clean}` : '').run();
       return;
     }
     const ctx = getPrintLayoutTableCell();
@@ -110,8 +112,12 @@ export const TableStudioTray: React.FC = () => {
       const selected = getSelectedTableCells(ctx.table);
       const targets = selected.length > 0 ? selected : [ctx.cell];
       targets.forEach((c) => {
-        c.style.backgroundColor = color;
-        c.setAttribute('data-cell-shading', color);
+        c.style.backgroundColor = clean;
+        if (clean) {
+          c.setAttribute('data-cell-shading', clean);
+        } else {
+          c.removeAttribute('data-cell-shading');
+        }
       });
       commitPrintLayoutTable(ctx.editorEl);
     }
@@ -209,27 +215,21 @@ export const TableStudioTray: React.FC = () => {
       {/* Shading Popover */}
       <StudioDropdown
         icon={PaintBucket}
+        indicatorColor={lastShadingColor === 'transparent' ? undefined : lastShadingColor}
         label="Cell Shading"
         size="sm"
         title="Background Color for Cell"
+        menuClassName="!p-0"
         customContent={(close) => (
-          <div className="p-2 w-44">
-            <div className="text-[11px] font-semibold text-slate-500 mb-1.5">Cell Color</div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {SHADING_COLORS.map(color => (
-                <button
-                  key={color}
-                  onClick={() => {
-                    setCellColor(color);
-                    close();
-                  }}
-                  className="w-6 h-6 rounded border border-slate-300 dark:border-slate-700 hover:scale-110 transition-transform cursor-pointer shadow-xs"
-                  style={{ backgroundColor: color }}
-                  title={color}
-                />
-              ))}
-            </div>
-          </div>
+          <WordColorPicker
+            variant="shading"
+            compact
+            title="Cell Shading"
+            currentColor={lastShadingColor}
+            onSelectColor={(color) => setCellColor(color)}
+            onClearColor={() => setCellColor('transparent')}
+            onClose={close}
+          />
         )}
       />
 

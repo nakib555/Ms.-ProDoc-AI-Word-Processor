@@ -11,6 +11,8 @@ import { useFileTab } from '../ribbon/tabs/FileTab/FileTabContext';
 import { StudioButton } from './common/StudioButton';
 import { StudioDivider } from './common/StudioDivider';
 import { StudioDropdown, StudioDropdownItem } from './common/StudioDropdown';
+import { buildExportArtifact, triggerArtifactDownload } from '../../utils/exportEngine';
+import type { ExportType } from '../../types';
 
 export const StudioHeader: React.FC = () => {
   const { setActiveModal } = useFileTab();
@@ -22,7 +24,14 @@ export const StudioHeader: React.FC = () => {
     redo,
     canUndo,
     canRedo,
+    content,
     setContent,
+    pageConfig,
+    headerContent,
+    footerContent,
+    footnotes,
+    endnotes,
+    showToast,
     setShowPageSetup, 
     setShowJsonInspector,
     wordCount, 
@@ -57,41 +66,23 @@ export const StudioHeader: React.FC = () => {
     }
   };
 
-  const handleDownload = (format: 'html' | 'json' | 'txt' | 'md') => {
-    if (!editor) return;
-    const title = documentTitle.toLowerCase().replace(/[^a-z0-9]/gi, '_') || 'document';
-    let content = '';
-    let mime = 'text/plain';
-    let ext = 'txt';
-
-    if (format === 'html') {
-      content = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${documentTitle}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:800px;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#1e293b;}</style></head><body>${editor.getHTML()}</body></html>`;
-      mime = 'text/html';
-      ext = 'html';
-    } else if (format === 'json') {
-      content = JSON.stringify(editor.getJSON(), null, 2);
-      mime = 'application/json';
-      ext = 'json';
-    } else if (format === 'md') {
-      // Basic markdown export from text
-      content = `# ${documentTitle}\n\n${editor.getText()}`;
-      mime = 'text/markdown';
-      ext = 'md';
-    } else {
-      content = editor.getText();
-      mime = 'text/plain';
-      ext = 'txt';
+  const handleDownload = async (format: Exclude<ExportType, 'pdf'>) => {
+    const html = editor ? editor.getHTML() : content;
+    try {
+      const artifact = await buildExportArtifact(format, html, {
+        title: documentTitle || 'Document',
+        pageConfig,
+        headerContent,
+        footerContent,
+        footnotes,
+        endnotes,
+      });
+      triggerArtifactDownload(artifact);
+      showToast(`Exported "${artifact.filename}" successfully.`, 'success');
+    } catch (err) {
+      console.error('Studio export failed:', err);
+      showToast('Failed to export document.', 'error');
     }
-
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${title}.${ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   };
 
   const documentMenuItems: StudioDropdownItem[] = [
@@ -115,11 +106,22 @@ export const StudioHeader: React.FC = () => {
       icon: Save,
       shortcut: 'Ctrl+S',
       onClick: () => {
-        // Trigger save state
         window.dispatchEvent(new CustomEvent('prodoc:manual-save'));
       }
     },
     { id: 'div1', label: '', divider: true },
+    {
+      id: 'export-docx',
+      label: 'Download as Word (.docx)',
+      icon: FileDown,
+      onClick: () => handleDownload('docx')
+    },
+    {
+      id: 'export-rtf',
+      label: 'Download as Rich Text (.rtf)',
+      icon: FileText,
+      onClick: () => handleDownload('rtf')
+    },
     {
       id: 'export-html',
       label: 'Download as HTML Webpage',
@@ -323,10 +325,10 @@ export const StudioHeader: React.FC = () => {
         <StudioButton
           icon={Download}
           label="Export"
-          onClick={() => handleDownload('html')}
+          onClick={() => handleDownload('docx')}
           variant="primary"
           size="sm"
-          title="Quick Export Document (HTML)"
+          title="Quick Export Word Document (.docx)"
         />
       </div>
       {showNewConfirm && createPortal(

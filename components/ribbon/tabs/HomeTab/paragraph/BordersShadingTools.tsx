@@ -1,78 +1,126 @@
-
-import React from 'react';
-import { PaintBucket, LayoutGrid } from 'lucide-react';
+import React, { useState } from 'react';
+import { PaintBucket, LayoutGrid, Check } from 'lucide-react';
 import { useEditor } from '../../../../../contexts/EditorContext';
 import { useHomeTab } from '../HomeTabContext';
 import { MenuPortal } from '../../../common/MenuPortal';
 import { DropdownToolBtn } from '../common/HomeTools';
+import { WordColorPicker } from '../../../../common/WordColorPicker';
+import { BorderPreviewSvg, ExtendedBorderPreviewMode } from '../../../../common/WordPreviewIcons';
+
+const PARAGRAPH_BORDER_ITEMS: Array<{
+  mode: ExtendedBorderPreviewMode;
+  label: string;
+  dividerBefore?: boolean;
+  action: 'style' | 'hr';
+  styles?: Record<string, string>;
+}> = [
+  { mode: 'bottom', label: 'Bottom Border', action: 'style', styles: { borderBottom: '1px solid #94a3b8' } },
+  { mode: 'top', label: 'Top Border', action: 'style', styles: { borderTop: '1px solid #94a3b8' } },
+  { mode: 'left', label: 'Left Border', action: 'style', styles: { borderLeft: '3px solid #3b82f6', paddingLeft: '10px' } },
+  { mode: 'right', label: 'Right Border', action: 'style', styles: { borderRight: '3px solid #3b82f6', paddingRight: '10px' } },
+  { mode: 'none', label: 'No Border', dividerBefore: true, action: 'style', styles: { border: 'none', borderTop: 'none', borderBottom: 'none', borderLeft: 'none', borderRight: 'none' } },
+  { mode: 'all', label: 'All Borders', action: 'style', styles: { border: '1px solid #94a3b8', padding: '6px 8px' } },
+  { mode: 'outside', label: 'Outside Borders', action: 'style', styles: { border: '1.5px solid #475569', padding: '6px 8px' } },
+  { mode: 'topBottom', label: 'Top and Bottom Border', action: 'style', styles: { borderTop: '1px solid #94a3b8', borderBottom: '1px solid #94a3b8', padding: '4px 0' } },
+  { mode: 'horizontalLine', label: 'Horizontal Line', dividerBefore: true, action: 'hr' },
+];
 
 export const BordersShadingTools: React.FC = () => {
-  const { applyBlockStyle } = useEditor();
+  const { applyBlockStyle, executeCommand } = useEditor();
   const { activeMenu, closeMenu, menuPos, triggerElement } = useHomeTab();
+  const [shadingColor, setShadingColor] = useState<string>('transparent');
+  const [activeBorder, setActiveBorder] = useState<ExtendedBorderPreviewMode | null>(null);
   const shadingId = 'shading';
   const bordersId = 'borders';
 
+  const handleSelectShading = (color: string) => {
+    setShadingColor(color);
+    applyBlockStyle({ backgroundColor: color });
+    closeMenu();
+  };
+
+  const handleBorderSelect = (item: (typeof PARAGRAPH_BORDER_ITEMS)[number]) => {
+    setActiveBorder(item.mode);
+    if (item.action === 'hr') {
+      executeCommand('insertHTML', '<hr /><p><br/></p>');
+    } else if (item.styles) {
+      applyBlockStyle(item.styles);
+    }
+    closeMenu();
+  };
+
   return (
     <>
-        {/* Shading */}
-        <DropdownToolBtn 
-            id={shadingId}
-            icon={PaintBucket}
-            title="Shading"
+      {/* Shading */}
+      <DropdownToolBtn
+        id={shadingId}
+        icon={PaintBucket}
+        title="Shading"
+        color={shadingColor !== 'transparent' ? shadingColor : undefined}
+      />
+      <MenuPortal
+        id={shadingId}
+        activeMenu={activeMenu}
+        triggerElement={triggerElement}
+        menuPos={menuPos}
+        closeMenu={closeMenu}
+        width={258}
+        title="Paragraph Shading"
+      >
+        <WordColorPicker
+          variant="shading"
+          currentColor={shadingColor}
+          onSelectColor={handleSelectShading}
+          onClearColor={() => handleSelectShading('transparent')}
         />
-        <MenuPortal id={shadingId} activeMenu={activeMenu} triggerElement={triggerElement} menuPos={menuPos} closeMenu={closeMenu} width={176}>
-            <div className="p-2">
-                <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Theme Colors</div>
-                <div className="grid grid-cols-6 gap-1">
-                    {['#ffffff', '#000000', '#e2e8f0', '#1d4ed8', '#ed8936', '#991b1b', '#fef3c7', '#dcfce7', '#dbeafe', '#f3e8ff'].map(color => (
-                        <button 
-                            key={color}
-                            onClick={() => { applyBlockStyle({ backgroundColor: color }); closeMenu(); }}
-                            onMouseDown={(e) => e.preventDefault()}
-                            className="w-5 h-5 rounded border border-slate-200 dark:border-slate-600 hover:scale-110 transition-transform shadow-sm"
-                            style={{ backgroundColor: color }}
-                            title={color}
-                        />
-                    ))}
-                </div>
-                <button 
-                    onClick={() => { applyBlockStyle({ backgroundColor: 'transparent' }); closeMenu(); }}
-                    className="w-full mt-2 text-left text-[10px] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 p-1 rounded"
-                >
-                    No Color
-                </button>
-            </div>
-        </MenuPortal>
+      </MenuPortal>
 
-        {/* Borders */}
-        <DropdownToolBtn 
-            id={bordersId}
-            icon={LayoutGrid}
-            title="Borders"
-        />
-        <MenuPortal id={bordersId} activeMenu={activeMenu} triggerElement={triggerElement} menuPos={menuPos} closeMenu={closeMenu} width={160}>
-            <div className="p-1 space-y-0.5">
-                <button onClick={() => { applyBlockStyle({ borderBottom: '1px solid #cbd5e1' }); closeMenu(); }} className="w-full flex items-center px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md gap-2 text-slate-700 dark:text-slate-200">
-                    <div className="w-4 h-4 border-b border-current"></div> Bottom Border
+      {/* Borders */}
+      <DropdownToolBtn
+        id={bordersId}
+        icon={LayoutGrid}
+        title="Borders"
+      />
+      <MenuPortal
+        id={bordersId}
+        activeMenu={activeMenu}
+        triggerElement={triggerElement}
+        menuPos={menuPos}
+        closeMenu={closeMenu}
+        width={216}
+        title="Borders"
+      >
+        <div className="p-1.5 space-y-0.5 max-h-[65dvh] overflow-y-auto">
+          {PARAGRAPH_BORDER_ITEMS.map((item) => {
+            const isSelected = activeBorder === item.mode;
+            return (
+              <React.Fragment key={item.mode}>
+                {item.dividerBefore && (
+                  <div className="border-t border-slate-100 dark:border-slate-700 my-1" />
+                )}
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isSelected}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleBorderSelect(item)}
+                  className={`w-full flex items-center justify-between px-2.5 py-2 md:py-1.5 text-left text-xs rounded-md gap-2.5 transition-colors ${
+                    isSelected
+                      ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-semibold'
+                      : 'hover:bg-slate-100 dark:hover:bg-slate-700/70 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <BorderPreviewSvg mode={item.mode} className="w-[18px] h-[18px] shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {isSelected && <Check size={12} className="shrink-0 text-blue-600 dark:text-blue-400" />}
                 </button>
-                <button onClick={() => { applyBlockStyle({ borderTop: '1px solid #cbd5e1' }); closeMenu(); }} className="w-full flex items-center px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md gap-2 text-slate-700 dark:text-slate-200">
-                    <div className="w-4 h-4 border-t border-current"></div> Top Border
-                </button>
-                <button onClick={() => { applyBlockStyle({ borderLeft: '1px solid #cbd5e1' }); closeMenu(); }} className="w-full flex items-center px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md gap-2 text-slate-700 dark:text-slate-200">
-                    <div className="w-4 h-4 border-l border-current"></div> Left Border
-                </button>
-                <button onClick={() => { applyBlockStyle({ borderRight: '1px solid #cbd5e1' }); closeMenu(); }} className="w-full flex items-center px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md gap-2 text-slate-700 dark:text-slate-200">
-                    <div className="w-4 h-4 border-r border-current"></div> Right Border
-                </button>
-                <div className="border-t border-slate-100 dark:border-slate-700 my-1"></div>
-                <button onClick={() => { applyBlockStyle({ border: 'none' }); closeMenu(); }} className="w-full flex items-center px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md gap-2 text-slate-700 dark:text-slate-200">
-                    <div className="w-4 h-4 border border-dashed border-slate-400"></div> No Border
-                </button>
-                <button onClick={() => { applyBlockStyle({ border: '1px solid #cbd5e1' }); closeMenu(); }} className="w-full flex items-center px-2 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md gap-2 text-slate-700 dark:text-slate-200">
-                    <div className="w-4 h-4 border border-current"></div> All Borders
-                </button>
-            </div>
-        </MenuPortal>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </MenuPortal>
     </>
   );
 };

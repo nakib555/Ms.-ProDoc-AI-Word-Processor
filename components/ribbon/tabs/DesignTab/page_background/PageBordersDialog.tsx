@@ -4,6 +4,8 @@ import { X, Square } from 'lucide-react';
 import { useEditor } from '../../../../../contexts/EditorContext';
 import { PageBorderConfig } from '../../../../../types';
 import { SmartSelect } from '../../../../ui/SmartSelect';
+import { PageBorderSettingSvg, LineStrokePreviewSvg } from '../../../../common/WordPreviewIcons';
+import { MoreColorsModal } from '../../../../common/MoreColorsModal';
 
 interface PageBordersDialogProps {
   isOpen: boolean;
@@ -24,6 +26,7 @@ const COLOR_PRESETS = ['#1e293b', '#000000', '#2563eb', '#0f766e', '#7c3aed', '#
 
 export const PageBordersDialog: React.FC<PageBordersDialogProps> = ({ isOpen, onClose }) => {
   const { pageConfig, setPageConfig } = useEditor();
+  const [isColorModalOpen, setIsColorModalOpen] = useState(false);
 
   const [draft, setDraft] = useState<PageBorderConfig>(() => ({
     ...DEFAULT_BORDER,
@@ -56,7 +59,10 @@ export const PageBordersDialog: React.FC<PageBordersDialogProps> = ({ isOpen, on
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (document.querySelector('[data-color-modal-portal="true"]')) return;
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -145,13 +151,14 @@ export const PageBordersDialog: React.FC<PageBordersDialogProps> = ({ isOpen, on
                 key={opt.id}
                 type="button"
                 onClick={() => setDraft((prev) => ({ ...prev, style: opt.id }))}
-                className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-2.5 ${
                   draft.style === opt.id
                     ? 'border-blue-600 bg-blue-50 dark:bg-blue-900/25 text-blue-700 dark:text-blue-300'
                     : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
-                {opt.label}
+                <PageBorderSettingSvg setting={opt.id} className="w-5 h-6 shrink-0" />
+                <span>{opt.label}</span>
               </button>
             ))}
           </div>
@@ -181,19 +188,14 @@ export const PageBordersDialog: React.FC<PageBordersDialogProps> = ({ isOpen, on
                         lineStyle: line.id,
                       }))
                     }
-                    className={`px-3 py-2 rounded-lg text-xs font-medium border flex flex-col gap-1 items-start transition-colors ${
+                    className={`px-3 py-2 rounded-lg text-xs font-medium border flex flex-col gap-1.5 items-start transition-colors ${
                       draft.lineStyle === line.id && isActive
                         ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-900/20'
                         : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
                     <span>{line.label}</span>
-                    <span
-                      className="w-full block"
-                      style={{
-                        borderTop: `${line.id === 'double' ? '3px' : '2px'} ${line.id} ${draft.color}`,
-                      }}
-                    />
+                    <LineStrokePreviewSvg lineStyle={line.id} color={draft.color} strokeWidth={Math.min(3, draft.widthPt)} className="w-full h-3" />
                   </button>
                 ))}
               </div>
@@ -216,12 +218,32 @@ export const PageBordersDialog: React.FC<PageBordersDialogProps> = ({ isOpen, on
                     aria-label={`Select color ${c}`}
                   />
                 ))}
-                <input
-                  type="color"
-                  value={draft.color}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, color: e.target.value }))}
-                  className="w-7 h-6 rounded cursor-pointer border border-slate-300 dark:border-slate-600 bg-transparent"
-                  aria-label="Custom border color"
+                <button
+                  type="button"
+                  onClick={() => setIsColorModalOpen(true)}
+                  className="px-2.5 h-6 rounded-md border border-slate-300 dark:border-slate-600 hover:border-blue-500 text-[11px] font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors"
+                  aria-label="More Colors for border"
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-slate-300 dark:border-slate-600"
+                    style={{
+                      background:
+                        'conic-gradient(from 0deg, #ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)',
+                    }}
+                  />
+                  <span>More Colors...</span>
+                </button>
+                <MoreColorsModal
+                  isOpen={isColorModalOpen}
+                  variant="border"
+                  currentColor={draft.color}
+                  backgroundContextColor={pageConfig.pageColor}
+                  initialTab="standard"
+                  onApply={(nextColor) => {
+                    setDraft((prev) => ({ ...prev, color: nextColor }));
+                    setIsColorModalOpen(false);
+                  }}
+                  onClose={() => setIsColorModalOpen(false)}
                 />
               </div>
             </div>

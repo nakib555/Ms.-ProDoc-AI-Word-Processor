@@ -160,6 +160,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.querySelector('[data-color-modal-portal="true"]')) return;
         e.preventDefault();
         closeMenu();
         return;
@@ -383,7 +384,7 @@ export const MenuPortal: React.FC<MenuPortalProps> = ({
       if (!target) return;
       if (menuRef.current?.contains(target)) return;
       if (triggerElement && triggerElement.contains(target)) return;
-      if (target.closest?.(`[data-owner-menu-id="${id}"]`) || target.closest?.('[role="listbox"]')) return;
+      if (target.closest?.(`[data-owner-menu-id="${id}"]`) || target.closest?.('[role="listbox"]') || target.closest?.('[data-color-modal-portal="true"]')) return;
       closeMenu();
     };
 

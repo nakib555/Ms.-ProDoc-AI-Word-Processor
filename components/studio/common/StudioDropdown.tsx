@@ -9,6 +9,7 @@ export interface StudioDropdownItem {
   label: string;
   description?: string;
   icon?: React.ElementType;
+  preview?: React.ReactNode;
   shortcut?: string;
   badge?: string;
   active?: boolean;
@@ -21,6 +22,7 @@ export interface StudioDropdownItem {
 export interface StudioDropdownProps {
   label?: string;
   icon?: React.ElementType;
+  indicatorColor?: string;
   items?: StudioDropdownItem[];
   customContent?: (close: () => void) => React.ReactNode;
   active?: boolean;
@@ -39,6 +41,7 @@ export interface StudioDropdownProps {
 export const StudioDropdown: React.FC<StudioDropdownProps> = ({
   label,
   icon: Icon,
+  indicatorColor,
   items,
   customContent,
   active = false,
@@ -152,7 +155,9 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
 
   useEffect(() => {
     const handleClickOutside = (e: PointerEvent) => {
-      const target = e.target as Node;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest?.('[data-color-modal-portal="true"]')) return;
       if (
         containerRef.current &&
         !containerRef.current.contains(target) &&
@@ -164,6 +169,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.querySelector('[data-color-modal-portal="true"]')) return;
         setIsOpen(false);
         return;
       }
@@ -222,7 +228,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
       window.addEventListener('resize', handleReposition);
       window.addEventListener('scroll', handleReposition, true);
       if (menuRef.current && typeof ResizeObserver !== 'undefined') {
-        resizeObserver = new ResizeObserver(handleReposition);
+        resizeObserver = new ResizeObserver(() => handleReposition());
         resizeObserver.observe(menuRef.current);
       }
     }
@@ -270,7 +276,17 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
           ${triggerClassName}
         `}
       >
-        {Icon && <Icon size={15} strokeWidth={1.8} className="flex-shrink-0" />}
+        {Icon && (
+          <span className="relative inline-flex flex-col items-center justify-center flex-shrink-0">
+            <Icon size={15} strokeWidth={1.8} className="flex-shrink-0" />
+            {indicatorColor && (
+              <span
+                className="w-3.5 h-[3px] rounded-full mt-[1px] border border-slate-300/60 dark:border-slate-600/60"
+                style={{ backgroundColor: indicatorColor }}
+              />
+            )}
+          </span>
+        )}
         {label && <span className="whitespace-nowrap tracking-tight truncate">{label}</span>}
         <ChevronDown size={12} className={`opacity-60 transition-transform duration-150 shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
       </button>
@@ -364,7 +380,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
                       `}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        {ItemIcon && <ItemIcon size={14} className="opacity-75 flex-shrink-0" />}
+                        {item.preview ? item.preview : ItemIcon && <ItemIcon size={14} className="opacity-75 flex-shrink-0" />}
                         <div className="min-w-0">
                           <div className="truncate">{item.label}</div>
                           {item.description && (

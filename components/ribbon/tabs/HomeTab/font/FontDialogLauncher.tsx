@@ -7,6 +7,8 @@ import { FONTS, FONT_SIZES } from '../../../../../constants';
 import { ptToPx, pxToPt } from '../../../../../utils/textUtils';
 import { SmartSelect } from '../../../../ui/SmartSelect';
 import { SmartToggle } from '../../../../ui/SmartToggle';
+import { MoreColorsModal } from '../../../../common/MoreColorsModal';
+import { describeColor } from '../../../../../utils/colorUtils';
 
 // --- Custom UI Components ---
 
@@ -60,6 +62,7 @@ export const FontDialogLauncher: React.FC = () => {
   const [fontStyle, setFontStyle] = useState('Regular');
   const [size, setSize] = useState('11'); // Points
   const [color, setColor] = useState('#000000');
+  const [isColorModalOpen, setIsColorModalOpen] = useState(false);
   const [underline, setUnderline] = useState('none');
   const [underlineColor, setUnderlineColor] = useState('#000000');
 
@@ -265,16 +268,29 @@ export const FontDialogLauncher: React.FC = () => {
                         <div className="grid grid-cols-1 xs:grid-cols-2 gap-3 sm:gap-4">
                             <div className="space-y-1.5">
                                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">Color</label>
-                                <div className="flex items-center gap-2 group">
-                                    <div className="relative w-full">
-                                        <div className="flex items-center w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 hover:border-blue-400 transition-colors shadow-sm cursor-pointer">
-                                            <div className="w-6 h-6 rounded-md border border-slate-200 dark:border-slate-600 mr-3 shadow-inner" style={{backgroundColor: color}}></div>
-                                            <span className="text-sm text-slate-600 dark:text-slate-300 font-medium">Custom</span>
-                                            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
-                                            <ChevronDown size={14} className="ml-auto text-slate-400"/>
-                                        </div>
-                                    </div>
-                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsColorModalOpen(true)}
+                                    className="flex items-center w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2.5 hover:border-blue-400 transition-colors shadow-sm cursor-pointer text-left"
+                                >
+                                    <span className="w-6 h-6 rounded-md border border-slate-200 dark:border-slate-600 mr-3 shadow-inner shrink-0" style={{backgroundColor: color}} />
+                                    <span className="text-sm text-slate-700 dark:text-slate-200 font-medium truncate flex-1">
+                                        {describeColor(color)}
+                                    </span>
+                                    <span className="text-[11px] font-mono tabular-nums text-slate-400 mr-2">{color.toUpperCase()}</span>
+                                    <ChevronDown size={14} className="text-slate-400 shrink-0"/>
+                                </button>
+                                <MoreColorsModal
+                                    isOpen={isColorModalOpen}
+                                    variant="font"
+                                    currentColor={color}
+                                    initialTab="standard"
+                                    onApply={(nextColor) => {
+                                        setColor(nextColor);
+                                        setIsColorModalOpen(false);
+                                    }}
+                                    onClose={() => setIsColorModalOpen(false)}
+                                />
                             </div>
                             
                              <ModernSelect 

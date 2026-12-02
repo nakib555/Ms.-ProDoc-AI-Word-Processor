@@ -187,7 +187,7 @@ export interface PaginatorResult {
   pageWidth: number;
 }
 
-export type ExportType = 'pdf' | 'doc' | 'html' | 'txt' | 'md' | 'rtf' | 'json';
+export type ExportType = 'pdf' | 'docx' | 'doc' | 'rtf' | 'html' | 'txt' | 'md' | 'json';
 
 export interface ExportOptions {
   format: ExportType;
