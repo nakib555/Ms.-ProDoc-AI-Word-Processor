@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Check, Pipette, ChevronRight } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Check, Pipette, ChevronRight, Sparkles } from 'lucide-react';
 import {
   normalizeHex,
   isDarkColor,
@@ -7,6 +7,9 @@ import {
   recordRecentColor,
   readSavedPaletteColors,
   describeColor,
+  getContrastRatio,
+  getWcagGrade,
+  isValidHex6,
 } from '../../utils/colorUtils';
 import { MoreColorsModal, MoreColorsTab } from './MoreColorsModal';
 
@@ -152,7 +155,7 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
   const [savedColors, setSavedColors] = useState<string[]>(() => readSavedPaletteColors());
   const [moreColorsOpen, setMoreColorsOpen] = useState(false);
   const [moreColorsTab, setMoreColorsTab] = useState<MoreColorsTab>('custom');
-  const [hoveredName, setHoveredName] = useState<string | null>(null);
+  const [inspectedSwatch, setInspectedSwatch] = useState<{ hex: string; label: string } | null>(null);
 
   useEffect(() => {
     setSavedColors(readSavedPaletteColors());
@@ -213,25 +216,73 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
 
   const clearLabel = variant === 'font' || variant === 'border' ? 'Automatic' : 'No Color';
 
-  // Touch-adaptive cell classes: generous touch targets on mobile/tablet, crisp Word cells on desktop
-  const swatchSizeClass = compact
-    ? 'w-5 h-5'
-    : 'w-8 h-8 sm:w-7 sm:h-7 md:w-[21px] md:h-[21px]';
+  const activeDisplayHex = inspectedSwatch?.hex ?? normalizedCurrent;
+  const isDisplayTransparent = activeDisplayHex === 'transparent' || !activeDisplayHex;
 
-  const highlightCellClass = compact
-    ? 'w-7 h-7'
-    : 'w-10 h-10 sm:w-9 sm:h-9 md:w-8 md:h-8';
+  const activeDisplayLabel = useMemo(() => {
+    if (inspectedSwatch) return inspectedSwatch.label;
+    if (isDisplayTransparent) return clearLabel;
+    const allSwatches = [
+      ...MS_THEME_COLORS.flat(),
+      ...MS_STANDARD_COLORS,
+      ...MS_HIGHLIGHT_COLORS,
+    ];
+    const matched = allSwatches.find((s) => s.hex.toLowerCase() === activeDisplayHex.toLowerCase());
+    return matched ? matched.label : describeColor(activeDisplayHex);
+  }, [inspectedSwatch, isDisplayTransparent, clearLabel, activeDisplayHex]);
+
+  const refPaperBg =
+    backgroundContextColor && isValidHex6(normalizeHex(backgroundContextColor))
+      ? normalizeHex(backgroundContextColor)
+      : '#ffffff';
+
+  const activeContrastMeta = useMemo(() => {
+    if (isDisplayTransparent) return null;
+    if (variant !== 'font' && variant !== 'highlight' && variant !== 'shading') return null;
+    const ratio = getContrastRatio(activeDisplayHex, refPaperBg);
+    return { ratio, grade: getWcagGrade(ratio) };
+  }, [isDisplayTransparent, variant, activeDisplayHex, refPaperBg]);
+
+  // Fluid swatch sizing: full width per grid track so mobile bottom sheets, tablet dialogs, and desktop popovers feel equally tactile
+  const swatchTileClass =
+    'w-full aspect-square min-h-[26px] md:min-h-[20px] rounded-[4px] md:rounded-[3px] border transition-transform relative flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
   if (variant === 'highlight') {
     return (
-      <div className="p-2.5 md:p-2 select-none space-y-2.5 w-full md:w-[228px]">
+      <div className="p-2.5 md:p-2.5 select-none space-y-2.5 w-full md:w-[252px]">
         {title && (
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 px-0.5">
             {title}
           </div>
         )}
 
-        <div className="grid grid-cols-5 gap-1.5 md:gap-1">
+        {/* Live Highlight Readout Banner (Zero Layout Shift) */}
+        <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
+          <div
+            className="w-9 h-7 rounded-md border border-slate-300 dark:border-slate-600 flex items-center justify-center text-xs font-semibold shrink-0"
+            style={{
+              backgroundColor: isDisplayTransparent ? '#ffffff' : activeDisplayHex,
+              color: isDisplayTransparent
+                ? '#0f172a'
+                : isDarkColor(activeDisplayHex)
+                ? '#ffffff'
+                : '#0f172a',
+            }}
+          >
+            Abc
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+              {activeDisplayLabel}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
+              {isDisplayTransparent ? 'Transparent background' : activeDisplayHex.toUpperCase()}
+            </div>
+          </div>
+        </div>
+
+        {/* 5x3 Highlight Swatches */}
+        <div className="grid grid-cols-5 gap-2 md:gap-1.5">
           {MS_HIGHLIGHT_COLORS.map((swatch) => {
             const active = normalizedCurrent === swatch.hex;
             return (
@@ -239,13 +290,13 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
                 key={swatch.hex}
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setHoveredName(swatch.label)}
-                onMouseLeave={() => setHoveredName(null)}
+                onMouseEnter={() => setInspectedSwatch(swatch)}
+                onMouseLeave={() => setInspectedSwatch(null)}
                 onClick={() => commitColor(swatch.hex)}
                 title={swatch.label}
                 aria-label={swatch.label}
                 aria-pressed={active}
-                className={`${highlightCellClass} rounded-md md:rounded-[3px] border transition-all flex items-center justify-center relative focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`w-full h-10 sm:h-9 md:h-7 rounded-lg md:rounded-[4px] border transition-all flex items-center justify-center relative focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   active
                     ? 'border-blue-600 ring-2 ring-amber-400/90 scale-105 z-10 shadow-sm'
                     : 'border-slate-200 dark:border-slate-600 hover:scale-105 hover:border-amber-500'
@@ -254,7 +305,7 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
               >
                 {active && (
                   <Check
-                    size={13}
+                    size={14}
                     strokeWidth={3}
                     className={isDarkColor(swatch.hex) ? 'text-white' : 'text-slate-900'}
                   />
@@ -268,7 +319,7 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleClear}
-          className={`w-full text-left px-2.5 py-2 md:py-1.5 rounded-lg md:rounded-md text-xs font-medium flex items-center gap-2.5 transition-colors ${
+          className={`w-full text-left px-3 py-2.5 md:py-1.5 rounded-xl md:rounded-md text-xs font-medium flex items-center gap-2.5 transition-colors min-h-[44px] md:min-h-[34px] ${
             isAutomaticOrNone
               ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
               : 'hover:bg-slate-100 dark:hover:bg-slate-700/70 text-slate-700 dark:text-slate-200'
@@ -280,12 +331,6 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
           <span className="flex-1">No Color</span>
           {isAutomaticOrNone && <Check size={13} className="text-blue-600 dark:text-blue-400" />}
         </button>
-
-        {hoveredName && (
-          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate px-0.5 tabular-nums">
-            {hoveredName}
-          </div>
-        )}
       </div>
     );
   }
@@ -293,8 +338,8 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
   return (
     <>
       <div
-        className={`p-2.5 md:p-2 select-none space-y-2 w-full ${
-          compact ? 'md:w-[232px]' : 'md:w-[254px]'
+        className={`p-2.5 md:p-2.5 select-none space-y-2.5 w-full ${
+          compact ? 'md:w-[252px]' : 'md:w-[276px]'
         }`}
       >
         {title && (
@@ -303,12 +348,72 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
           </div>
         )}
 
+        {/* Active / Hovered Color Identity Banner (Prevents Jump, Clarifies Across Touch & Desktop) */}
+        <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl md:rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
+          {variant === 'font' ? (
+            <div
+              className="w-9 h-8 md:w-8 md:h-7 rounded-lg md:rounded-md border border-slate-200 dark:border-slate-600 flex items-center justify-center text-sm font-serif font-bold shrink-0"
+              style={{
+                backgroundColor: refPaperBg,
+                color: isDisplayTransparent ? '#000000' : activeDisplayHex,
+              }}
+            >
+              Aa
+            </div>
+          ) : variant === 'border' ? (
+            <div
+              className="w-9 h-8 md:w-8 md:h-7 rounded-lg md:rounded-md bg-white dark:bg-slate-900 flex items-center justify-center shrink-0"
+              style={{
+                borderWidth: '2.5px',
+                borderStyle: 'solid',
+                borderColor: isDisplayTransparent ? '#000000' : activeDisplayHex,
+              }}
+            />
+          ) : isDisplayTransparent ? (
+            <div className="w-9 h-8 md:w-8 md:h-7 rounded-lg md:rounded-md border border-slate-300 dark:border-slate-600 bg-white relative flex items-center justify-center overflow-hidden shrink-0">
+              <span className="w-[1.5px] h-10 bg-rose-500 rotate-45" />
+            </div>
+          ) : (
+            <div
+              className="w-9 h-8 md:w-8 md:h-7 rounded-lg md:rounded-md border border-slate-300/70 dark:border-slate-600 shrink-0"
+              style={{ backgroundColor: activeDisplayHex }}
+            />
+          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+              {activeDisplayLabel}
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <span className="font-mono tabular-nums">
+                {isDisplayTransparent ? 'Transparent' : activeDisplayHex.toUpperCase()}
+              </span>
+              {activeContrastMeta && variant === 'font' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={
+                      activeContrastMeta.grade === 'Low'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }
+                  >
+                    {activeContrastMeta.grade === 'Low'
+                      ? `${activeContrastMeta.ratio.toFixed(1)}:1 Low`
+                      : `WCAG ${activeContrastMeta.grade}`}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
         {/* Automatic / No Color Header */}
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleClear}
-          className={`w-full text-left px-2.5 py-2 md:py-1.5 rounded-lg md:rounded-md text-xs font-medium flex items-center gap-2.5 transition-colors border ${
+          className={`w-full text-left px-3 py-2.5 md:py-1.5 rounded-xl md:rounded-md text-xs font-medium flex items-center gap-2.5 transition-colors border min-h-[44px] md:min-h-[34px] ${
             isAutomaticOrNone
               ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
               : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-700/70 text-slate-800 dark:text-slate-100'
@@ -327,14 +432,21 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
 
         {/* Theme Colors 10x6 MS Office Matrix */}
         <div>
-          <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1 px-0.5">
-            Theme Colors
+          <div className="flex items-center justify-between mb-1.5 px-0.5">
+            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              Theme Colors
+            </span>
+            <span className="text-[10px] text-slate-400 dark:text-slate-500">
+              Base & 5 shades
+            </span>
           </div>
-          <div className="space-y-1 md:space-y-[2px]">
+          <div className="space-y-1.5 md:space-y-[3px]">
             {MS_THEME_COLORS.map((row, rowIdx) => (
               <div
                 key={rowIdx}
-                className={`grid grid-cols-10 gap-1 md:gap-[2px] ${rowIdx === 0 ? 'mb-1.5 md:mb-1' : ''}`}
+                className={`grid grid-cols-10 gap-1.5 md:gap-[3px] ${
+                  rowIdx === 0 ? 'pb-1.5 md:pb-1 border-b border-slate-100 dark:border-slate-800' : ''
+                }`}
               >
                 {row.map((swatch) => {
                   const active = normalizedCurrent === swatch.hex;
@@ -343,24 +455,24 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
                       key={`${rowIdx}-${swatch.hex}`}
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
-                      onMouseEnter={() => setHoveredName(swatch.label)}
-                      onMouseLeave={() => setHoveredName(null)}
+                      onMouseEnter={() => setInspectedSwatch(swatch)}
+                      onMouseLeave={() => setInspectedSwatch(null)}
                       onClick={() => commitColor(swatch.hex)}
                       title={swatch.label}
                       aria-label={swatch.label}
                       aria-pressed={active}
-                      className={`${swatchSizeClass} rounded-[3px] md:rounded-[2px] border transition-transform relative flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                      className={`${swatchTileClass} ${
                         active
-                          ? 'border-amber-500 ring-1 ring-amber-400 scale-110 z-10 shadow-sm'
+                          ? 'border-blue-600 ring-2 ring-amber-400 scale-110 z-10 shadow-sm'
                           : swatch.hex === '#ffffff'
                           ? 'border-slate-300 dark:border-slate-600 hover:border-amber-500 hover:scale-110 hover:z-10'
-                          : 'border-slate-200/40 dark:border-slate-700/60 hover:border-amber-500 hover:scale-110 hover:z-10'
+                          : 'border-slate-200/50 dark:border-slate-700/60 hover:border-amber-500 hover:scale-110 hover:z-10'
                       }`}
                       style={{ backgroundColor: swatch.hex }}
                     >
                       {active && (
                         <Check
-                          size={10}
+                          size={11}
                           strokeWidth={3}
                           className={isDarkColor(swatch.hex) ? 'text-white' : 'text-slate-900'}
                         />
@@ -375,10 +487,10 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
 
         {/* Standard Colors */}
         <div>
-          <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1 px-0.5">
+          <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5 px-0.5">
             Standard Colors
           </div>
-          <div className="grid grid-cols-10 gap-1 md:gap-[2px]">
+          <div className="grid grid-cols-10 gap-1.5 md:gap-[3px]">
             {MS_STANDARD_COLORS.map((swatch) => {
               const active = normalizedCurrent === swatch.hex;
               return (
@@ -386,22 +498,22 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
                   key={swatch.hex}
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setHoveredName(swatch.label)}
-                  onMouseLeave={() => setHoveredName(null)}
+                  onMouseEnter={() => setInspectedSwatch(swatch)}
+                  onMouseLeave={() => setInspectedSwatch(null)}
                   onClick={() => commitColor(swatch.hex)}
                   title={swatch.label}
                   aria-label={swatch.label}
                   aria-pressed={active}
-                  className={`${swatchSizeClass} rounded-[3px] md:rounded-[2px] border transition-transform relative flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  className={`${swatchTileClass} ${
                     active
-                      ? 'border-amber-500 ring-1 ring-amber-400 scale-110 z-10 shadow-sm'
+                      ? 'border-blue-600 ring-2 ring-amber-400 scale-110 z-10 shadow-sm'
                       : 'border-transparent hover:border-amber-500 hover:scale-110 hover:z-10'
                   }`}
                   style={{ backgroundColor: swatch.hex }}
                 >
                   {active && (
                     <Check
-                      size={10}
+                      size={11}
                       strokeWidth={3}
                       className={isDarkColor(swatch.hex) ? 'text-white' : 'text-slate-900'}
                     />
@@ -412,13 +524,13 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
           </div>
         </div>
 
-        {/* Saved Custom Palette (if any saved in More Colors) */}
+        {/* Saved Custom Palette */}
         {savedColors.length > 0 && (
           <div>
-            <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1 px-0.5">
+            <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5 px-0.5">
               Saved Palette
             </div>
-            <div className="grid grid-cols-10 gap-1 md:gap-[2px]">
+            <div className="grid grid-cols-10 gap-1.5 md:gap-[3px]">
               {savedColors.slice(0, 10).map((hex) => {
                 const active = normalizedCurrent === hex.toLowerCase();
                 return (
@@ -426,22 +538,24 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
                     key={hex}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
-                    onMouseEnter={() => setHoveredName(`${describeColor(hex)} (${hex.toUpperCase()})`)}
-                    onMouseLeave={() => setHoveredName(null)}
+                    onMouseEnter={() =>
+                      setInspectedSwatch({ hex, label: `${describeColor(hex)} (Saved)` })
+                    }
+                    onMouseLeave={() => setInspectedSwatch(null)}
                     onClick={() => commitColor(hex)}
                     title={`Saved: ${describeColor(hex)} (${hex.toUpperCase()})`}
                     aria-label={`Saved color ${hex}`}
                     aria-pressed={active}
-                    className={`${swatchSizeClass} rounded-[3px] md:rounded-[2px] border transition-transform relative flex items-center justify-center ${
+                    className={`${swatchTileClass} ${
                       active
-                        ? 'border-amber-500 ring-1 ring-amber-400 scale-110 z-10'
+                        ? 'border-blue-600 ring-2 ring-amber-400 scale-110 z-10'
                         : 'border-slate-300/70 dark:border-slate-600 hover:border-amber-500 hover:scale-110 hover:z-10'
                     }`}
                     style={{ backgroundColor: hex }}
                   >
                     {active && (
                       <Check
-                        size={10}
+                        size={11}
                         strokeWidth={3}
                         className={isDarkColor(hex) ? 'text-white' : 'text-slate-900'}
                       />
@@ -453,13 +567,13 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
           </div>
         )}
 
-        {/* Recent Colors (if any) */}
+        {/* Recent Colors */}
         {recentColors.length > 0 && (
           <div>
-            <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1 px-0.5">
+            <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5 px-0.5">
               Recent Colors
             </div>
-            <div className="grid grid-cols-10 gap-1 md:gap-[2px]">
+            <div className="grid grid-cols-10 gap-1.5 md:gap-[3px]">
               {recentColors.map((hex) => {
                 const active = normalizedCurrent === hex.toLowerCase();
                 return (
@@ -467,22 +581,24 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
                     key={hex}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
-                    onMouseEnter={() => setHoveredName(`Recent (${hex.toUpperCase()})`)}
-                    onMouseLeave={() => setHoveredName(null)}
+                    onMouseEnter={() =>
+                      setInspectedSwatch({ hex, label: `${describeColor(hex)} (Recent)` })
+                    }
+                    onMouseLeave={() => setInspectedSwatch(null)}
                     onClick={() => commitColor(hex)}
                     title={`Recent color ${hex.toUpperCase()}`}
                     aria-label={`Recent color ${hex}`}
                     aria-pressed={active}
-                    className={`${swatchSizeClass} rounded-[3px] md:rounded-[2px] border transition-transform relative flex items-center justify-center ${
+                    className={`${swatchTileClass} ${
                       active
-                        ? 'border-amber-500 ring-1 ring-amber-400 scale-110 z-10'
+                        ? 'border-blue-600 ring-2 ring-amber-400 scale-110 z-10'
                         : 'border-slate-300/70 dark:border-slate-600 hover:border-amber-500 hover:scale-110 hover:z-10'
                     }`}
                     style={{ backgroundColor: hex }}
                   >
                     {active && (
                       <Check
-                        size={10}
+                        size={11}
                         strokeWidth={3}
                         className={isDarkColor(hex) ? 'text-white' : 'text-slate-900'}
                       />
@@ -494,16 +610,9 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
           </div>
         )}
 
-        {/* Hovered Color Name Readout */}
-        {hoveredName && (
-          <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate px-0.5 leading-tight">
-            {hoveredName}
-          </div>
-        )}
-
-        {/* More Colors Dialog Launchers + Eyedropper */}
-        <div className="pt-1 border-t border-slate-100 dark:border-slate-700/80 space-y-1">
-          <div className="flex items-center gap-1">
+        {/* More Colors Dialog Launchers + Quick Swatches + Eyedropper */}
+        <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700/80 space-y-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
@@ -511,19 +620,33 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
                 setMoreColorsTab('custom');
                 setMoreColorsOpen(true);
               }}
-              className="flex-1 text-left px-2.5 py-2 md:py-1.5 rounded-lg md:rounded-md text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-center justify-between transition-colors"
+              className="flex-1 text-left px-3 py-2 md:py-1.5 rounded-xl md:rounded-md text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/70 flex items-center justify-between transition-colors min-h-[44px] md:min-h-[34px]"
             >
-              <span className="flex items-center gap-2">
+              <span className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0"
+                  className="w-5 h-5 md:w-4 md:h-4 rounded-full border border-slate-300 dark:border-slate-600 shrink-0"
                   style={{
                     background:
                       'conic-gradient(from 0deg, #ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444)',
                   }}
                 />
-                <span>More Colors...</span>
+                <span className="truncate">More Colors...</span>
               </span>
-              <ChevronRight size={13} className="text-slate-400" />
+              <ChevronRight size={14} className="text-slate-400 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setMoreColorsTab('harmonies');
+                setMoreColorsOpen(true);
+              }}
+              title="Color Harmonies & Saved Palettes"
+              aria-label="Open Harmonies and Saved Palettes"
+              className="w-11 h-11 md:w-8 md:h-8 rounded-xl md:rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 hover:text-blue-600 dark:hover:text-blue-400 flex items-center justify-center transition-colors shrink-0"
+            >
+              <Sparkles size={15} />
             </button>
 
             {supportsEyeDropper && (
@@ -533,9 +656,9 @@ export const WordColorPicker: React.FC<WordColorPickerProps> = ({
                 onClick={handleEyeDropper}
                 title="Eyedropper — pick color from screen"
                 aria-label="Pick color with Eyedropper"
-                className="p-2 md:p-1.5 rounded-lg md:rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+                className="w-11 h-11 md:w-8 md:h-8 rounded-xl md:rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/70 hover:text-blue-600 dark:hover:text-blue-400 flex items-center justify-center transition-colors shrink-0"
               >
-                <Pipette size={14} />
+                <Pipette size={15} />
               </button>
             )}
           </div>

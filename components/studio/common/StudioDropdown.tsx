@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Check, Search } from 'lucide-react';
+import { ChevronDown, Check, Search, X } from 'lucide-react';
 import { computeAnchoredPopover } from '../../../utils/viewportPosition';
 import { announceSmartMenuOpen, subscribeSmartMenuOpen, collectAncestorMenuIds } from '../../../utils/smartMenuCoordinator';
 
@@ -67,6 +67,15 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
   const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [ownerMenuIds, setOwnerMenuIds] = useState<string[]>([]);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const visibleItems = useMemo(() => {
     if (!items) return [];
@@ -251,7 +260,7 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
       ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100 font-semibold'
       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100',
     segmented: (active || isOpen)
-      ? 'bg-white text-indigo-600 dark:bg-slate-800 dark:text-indigo-400 font-semibold shadow-xs'
+      ? 'bg-white text-indigo-600 dark:bg-slate-800 dark:text-indigo-400 font-semibold shadow-sm'
       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200',
     primary: 'bg-indigo-600 text-white hover:bg-indigo-500 font-medium',
     subtle: 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800',
@@ -292,35 +301,70 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
       </button>
 
       {isOpen && createPortal(
-        <div
-          ref={menuRef}
-          role="menu"
-          data-smart-menu-id={smartMenuId}
-          data-owner-menu-id={ownerMenuIds[0] || undefined}
-          aria-label={title || label || 'Menu'}
-          style={{
-            position: 'fixed',
-            top: coords ? coords.top : -9999,
-            left: coords ? coords.left : -9999,
-            maxHeight: coords?.maxHeight ?? '75dvh',
-            maxWidth: 'calc(100vw - 16px)',
-            visibility: coords ? 'visible' : 'hidden',
-            opacity: coords ? 1 : 0,
-            transform: coords ? 'scale(1)' : 'scale(0.97)',
-            transformOrigin: coords?.placement === 'top' ? 'bottom center' : 'top center',
-            pointerEvents: coords ? 'auto' : 'none',
-            transition: coords ? 'opacity 100ms ease-out, transform 120ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
-            zIndex: 9999,
-          }}
-          className={`
-            min-w-[min(205px,calc(100vw-16px))] overflow-y-auto rounded-lg bg-white dark:bg-slate-900 
-            border border-slate-200 dark:border-slate-800 shadow-xl py-1 focus:outline-none
-            ${menuClassName}
-          `}
-        >
-          {customContent ? (
-            customContent(() => setIsOpen(false))
-          ) : (
+        isMobile && customContent ? (
+          <div
+            className="fixed inset-0 z-[9999] bg-slate-950/45 backdrop-blur-[2px] flex items-end justify-center animate-in fade-in duration-150"
+            onClick={() => setIsOpen(false)}
+          >
+            <div
+              ref={menuRef}
+              role="dialog"
+              aria-modal="true"
+              data-smart-menu-id={smartMenuId}
+              data-owner-menu-id={ownerMenuIds[0] || undefined}
+              aria-label={title || label || 'Options'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl shadow-2xl max-h-[82dvh] flex flex-col overflow-hidden pb-[calc(8px+env(safe-area-inset-bottom))]"
+            >
+              <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mt-2.5 mb-1 shrink-0" />
+              <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {title || label || 'Options'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="overflow-y-auto overscroll-contain p-1">
+                {customContent(() => setIsOpen(false))}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            ref={menuRef}
+            role="menu"
+            data-smart-menu-id={smartMenuId}
+            data-owner-menu-id={ownerMenuIds[0] || undefined}
+            aria-label={title || label || 'Menu'}
+            style={{
+              position: 'fixed',
+              top: coords ? coords.top : -9999,
+              left: coords ? coords.left : -9999,
+              maxHeight: coords?.maxHeight ?? '75dvh',
+              maxWidth: 'calc(100vw - 16px)',
+              visibility: coords ? 'visible' : 'hidden',
+              opacity: coords ? 1 : 0,
+              transform: coords ? 'scale(1)' : 'scale(0.97)',
+              transformOrigin: coords?.placement === 'top' ? 'bottom center' : 'top center',
+              pointerEvents: coords ? 'auto' : 'none',
+              transition: coords ? 'opacity 100ms ease-out, transform 120ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
+              zIndex: 9999,
+            }}
+            className={`
+              min-w-[min(205px,calc(100vw-16px))] overflow-y-auto rounded-lg bg-white dark:bg-slate-900 
+              border border-slate-200 dark:border-slate-800 shadow-xl py-1 focus:outline-none
+              ${menuClassName}
+            `}
+          >
+            {customContent ? (
+              customContent(() => setIsOpen(false))
+            ) : (
             <div className="py-1">
               {searchable && (
                 <div className="px-2 pb-1.5 mb-1 border-b border-slate-100 dark:border-slate-800">
@@ -407,7 +451,8 @@ export const StudioDropdown: React.FC<StudioDropdownProps> = ({
               )}
             </div>
           )}
-        </div>,
+          </div>
+        ),
         document.body
       )}
     </div>

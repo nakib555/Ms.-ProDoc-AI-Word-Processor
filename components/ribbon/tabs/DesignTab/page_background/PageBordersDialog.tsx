@@ -6,6 +6,7 @@ import { PageBorderConfig } from '../../../../../types';
 import { SmartSelect } from '../../../../ui/SmartSelect';
 import { PageBorderSettingSvg, LineStrokePreviewSvg } from '../../../../common/WordPreviewIcons';
 import { MoreColorsModal } from '../../../../common/MoreColorsModal';
+import { describeColor } from '../../../../../utils/colorUtils';
 
 interface PageBordersDialogProps {
   isOpen: boolean;
@@ -202,26 +203,32 @@ export const PageBordersDialog: React.FC<PageBordersDialogProps> = ({ isOpen, on
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                Color
-              </label>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Color
+                </label>
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">
+                  {describeColor(draft.color)} · <span className="font-mono uppercase">{draft.color}</span>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 sm:gap-1.5">
                 {COLOR_PRESETS.map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setDraft((prev) => ({ ...prev, color: c }))}
-                    className={`w-6 h-6 rounded-md border transition-transform ${
+                    className={`w-8 h-8 sm:w-6 sm:h-6 rounded-lg sm:rounded-md border transition-transform ${
                       draft.color.toLowerCase() === c ? 'ring-2 ring-blue-500 scale-110' : 'border-slate-300 dark:border-slate-600'
                     }`}
                     style={{ backgroundColor: c }}
-                    aria-label={`Select color ${c}`}
+                    aria-label={`Select color ${describeColor(c)}`}
+                    title={`${describeColor(c)} (${c.toUpperCase()})`}
                   />
                 ))}
                 <button
                   type="button"
                   onClick={() => setIsColorModalOpen(true)}
-                  className="px-2.5 h-6 rounded-md border border-slate-300 dark:border-slate-600 hover:border-blue-500 text-[11px] font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors"
+                  className="px-3 sm:px-2.5 h-8 sm:h-6 rounded-lg sm:rounded-md border border-slate-300 dark:border-slate-600 hover:border-blue-500 text-xs sm:text-[11px] font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors"
                   aria-label="More Colors for border"
                 >
                   <span

@@ -33,7 +33,7 @@ export const PageColorTool: React.FC = () => {
         triggerElement={triggerElement}
         menuPos={menuPos}
         closeMenu={closeMenu}
-        width={258}
+        width={280}
         title="Page Color"
       >
         <WordColorPicker

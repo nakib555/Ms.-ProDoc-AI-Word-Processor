@@ -130,7 +130,7 @@ export const ColorTools: React.FC = () => {
         triggerElement={triggerElement}
         menuPos={menuPos}
         closeMenu={closeMenu}
-        width={232}
+        width={256}
         title="Text Highlight Color"
       >
         <WordColorPicker
@@ -197,7 +197,7 @@ export const ColorTools: React.FC = () => {
         triggerElement={triggerElement}
         menuPos={menuPos}
         closeMenu={closeMenu}
-        width={258}
+        width={280}
         title="Font Color"
       >
         <WordColorPicker

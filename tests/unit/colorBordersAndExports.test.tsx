@@ -272,6 +272,28 @@ describe('MS Word Color Picker (WordColorPicker)', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect.mock.calls[0][0]).toMatch(/^rgba\(/);
   });
+
+  it('displays live color identity banner with WCAG grade and Document Quick Presets across devices', () => {
+    const onSelect = vi.fn();
+    render(
+      <WordColorPicker
+        variant="font"
+        currentColor="#4472c4"
+        backgroundContextColor="#ffffff"
+        onSelectColor={onSelect}
+      />
+    );
+
+    expect(screen.getByText('Blue, Accent 1')).toBeTruthy();
+    expect(screen.getByText('#4472C4')).toBeTruthy();
+    expect(screen.getByText(/WCAG AA|Low/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /More Colors/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Standard' }));
+    const presetBtn = screen.getByRole('button', { name: 'Executive Navy' });
+    fireEvent.click(presetBtn);
+    expect(screen.getAllByText('#1E3A8A').length).toBeGreaterThanOrEqual(1);
+  });
 });
 
 describe('MS Word-Style Inline SVG Previews Across Tools', () => {

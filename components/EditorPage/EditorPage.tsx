@@ -13,13 +13,14 @@ import { useGestureContext } from '../../contexts/GestureContext';
 import { ResizerOverlay } from './ResizerOverlay';
 import { TableResizerOverlay } from './TableResizerOverlay';
 import { TableContextMenu } from './TableContextMenu';
+import { MobileTableController } from './MobileTableController';
 import { TablePropertiesModal } from './TablePropertiesModal';
 import { SortModal } from './SortModal';
 import { SplitCellsModal } from '../ribbon/tabs/InsertTab/tables/modals/SplitCellsModal';
 import { TableFormulaDialog } from '../ribbon/tabs/InsertTab/tables/TableFormulaDialog';
 import { EditorEmptyState } from '../editor/EditorEmptyState';
 import {
-  Plus, Merge, Split, SlidersHorizontal, Trash2, MoreHorizontal, PenLine, Eraser, X,
+  Plus, Trash2, PenLine, Eraser, X,
   ListTree, Palette, FlipHorizontal2, RotateCcw
 } from 'lucide-react';
 import {
@@ -155,7 +156,8 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
   const scale = (zoom / 100) * calibrationScale;
   const { 
     isKeyboardLocked, 
-    isTableResizerEnabled, 
+    isTableResizerEnabled,
+    setIsTableResizerEnabled,
     selectionMode, 
     formatPainterStyles,
     applyFormatPainterToSelection,
@@ -423,9 +425,14 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
 
   useEffect(() => {
     const handleClose = (e: Event) => {
-      // Prevent closing if the scroll event is originating from inside the context menu itself
-      if (e.type === 'scroll' && contextMenuRef.current && contextMenuRef.current.contains(e.target as Node)) {
-        return;
+      if (e.type === 'scroll') {
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          return;
+        }
+        // Prevent closing if the scroll event is originating from inside the context menu itself
+        if (contextMenuRef.current && contextMenuRef.current.contains(e.target as Node)) {
+          return;
+        }
       }
       setContextMenu((prev) => (prev.visible ? { ...prev, visible: false } : prev));
     };
@@ -519,9 +526,12 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
     };
   }, [contextMenu.visible]);
 
-  // Maintain focus and set initial item focus
+  // Maintain focus and set initial item focus on desktop viewports
   useEffect(() => {
     if (contextMenu.visible && contextMenuRef.current) {
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        return;
+      }
       const timer = setTimeout(() => {
         contextMenuRef.current?.focus();
         const buttons = contextMenuRef.current?.querySelectorAll('button');
@@ -2880,7 +2890,14 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             />
           )}
           {!isTableResizerEnabled && editorElement && tables.map((t, i) => (
-            <TableResizerOverlay key={`table-resizer-${i}`} target={t} container={editorElement} scale={scale} onUpdate={handleImageUpdate} />
+            <TableResizerOverlay
+              key={`table-resizer-${i}`}
+              target={t}
+              container={editorElement}
+              scale={scale}
+              isActiveTable={t === selectedTable}
+              onUpdate={handleImageUpdate}
+            />
           ))}
 
           {/* Footnotes Section at Bottom of Body */}
@@ -3115,131 +3132,40 @@ const EditorPageComponent: React.FC<EditorPageProps> = ({
             document.body
           )}
 
-          {/* Responsive Mobile & Tablet Floating Table Quick Bar */}
-          {selectedTable && editorElement?.contains(selectedTable) && tableDrawMode === 'none' && !contextMenu.visible && createPortal(
-            <div
-              role="toolbar"
-              aria-label="Mobile table actions"
-              className="lg:hidden fixed bottom-[calc(var(--ds-status-bar-height,40px)+10px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[9980] max-w-[calc(100vw-16px)] flex items-center gap-[var(--ds-table-bar-gap,6px)] px-[var(--ds-table-bar-px,10px)] py-[var(--ds-table-bar-py,8px)] rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-2xl overflow-x-auto no-scrollbar print:hidden"
-              onMouseDown={(e) => e.preventDefault()}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  const sel = window.getSelection();
-                  const anchor = sel?.anchorNode;
-                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
-                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
-                  if (!cell) return;
-                  insertTableRow(selectedTable, cell, 'below');
-                  if (onContentChange && editorRef.current) {
-                    editorRef.current.dataset.commitImmediate = 'true';
-                    onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
-                  }
-                }}
-                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-              >
-                <Plus className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-emerald-600 shrink-0" /> Row
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const sel = window.getSelection();
-                  const anchor = sel?.anchorNode;
-                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
-                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
-                  if (!cell) return;
-                  insertTableColumn(selectedTable, cell, 'right');
-                  if (onContentChange && editorRef.current) {
-                    editorRef.current.dataset.commitImmediate = 'true';
-                    onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
-                  }
-                }}
-                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-              >
-                <Plus className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-cyan-600 shrink-0" /> Col
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const sel = window.getSelection();
-                  const anchor = sel?.anchorNode;
-                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
-                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
-                  if (!cell) return;
-                  if (getSelectedTableCells(selectedTable).length > 1) {
-                    mergeTableCells(selectedTable, cell);
-                    if (onContentChange && editorRef.current) {
-                      editorRef.current.dataset.commitImmediate = 'true';
-                      onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
-                    }
-                  } else {
-                    setSplitCellsTarget({ table: selectedTable, cell, hasMulti: false });
-                  }
-                }}
-                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-              >
-                {getSelectedTableCells(selectedTable).length > 1 ? (
-                  <>
-                    <Merge className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-indigo-600 shrink-0" /> Merge
-                  </>
-                ) : (
-                  <>
-                    <Split className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-purple-600 shrink-0" /> Split
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  dirtyPropFieldsRef.current = new Set();
-                  setPropertiesTable(selectedTable);
-                  setIsTablePropertiesOpen(true);
-                }}
-                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-              >
-                <SlidersHorizontal className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] text-blue-600 shrink-0" /> Props
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  const sel = window.getSelection();
-                  const anchor = sel?.anchorNode;
-                  const el = anchor instanceof Element ? anchor : anchor?.parentElement;
-                  const cell = (el?.closest('td, th') as HTMLTableCellElement | null) || (selectedTable.querySelector('td, th') as HTMLTableCellElement | null);
-                  if (!cell) return;
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  setContextMenu({
-                    visible: true,
-                    x: Math.max(8, rect.left - 80),
-                    y: Math.max(8, rect.top - 420),
-                    cell,
-                    table: selectedTable,
-                  });
-                }}
-                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-              >
-                <MoreHorizontal className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" /> Menu
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  clearSelectedCellHighlights(selectedTable);
-                  selectedTable.remove();
-                  setSelectedTable(null);
-                  ensureEditorHasBlock(editorRef.current);
-                  if (onContentChange && editorRef.current) {
-                    editorRef.current.dataset.commitImmediate = 'true';
-                    onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
-                  }
-                }}
-                className="flex items-center gap-1.5 px-[var(--ds-table-btn-px,12px)] py-[var(--ds-table-btn-py,8px)] rounded-lg text-[length:var(--ds-table-btn-text,13px)] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 whitespace-nowrap"
-                title="Delete Table"
-              >
-                <Trash2 className="w-[var(--ds-table-btn-icon,16px)] h-[var(--ds-table-btn-icon,16px)] shrink-0" />
-              </button>
-            </div>,
-            document.body
+          {/* Responsive Mobile & Tablet Table Controller Dock + Bottom Sheet */}
+          {selectedTable && editorElement?.contains(selectedTable) && tableDrawMode === 'none' && !contextMenu.visible && (
+            <MobileTableController
+              table={selectedTable}
+              editorEl={editorElement}
+              isResizeLocked={isTableResizerEnabled}
+              onToggleResizeLock={() => setIsTableResizerEnabled(!isTableResizerEnabled)}
+              onCommitContent={() => {
+                if (onContentChange && editorRef.current) {
+                  editorRef.current.dataset.commitImmediate = 'true';
+                  onContentChange(editorRef.current.innerHTML, pageNumber - 1, 'immediate');
+                }
+              }}
+              onOpenProperties={() => {
+                dirtyPropFieldsRef.current = new Set();
+                setPropertiesTable(selectedTable);
+                setIsTablePropertiesOpen(true);
+              }}
+              onOpenSplitCells={(cell, hasMulti) => {
+                setSplitCellsTarget({ table: selectedTable, cell, hasMulti });
+              }}
+              onOpenSort={(cell) => {
+                const pos = getCellGridPosition(selectedTable, cell);
+                setSortColIndex(pos?.colIndex ?? cell.cellIndex ?? 0);
+                setContextMenu((prev) => ({ ...prev, table: selectedTable, cell, visible: false }));
+                setIsSortModalOpen(true);
+              }}
+              onOpenFormula={(cell) => {
+                setFormulaDialogTarget({ table: selectedTable, cell });
+              }}
+              onTableDeleted={() => {
+                setSelectedTable(null);
+              }}
+            />
           )}
 
           {/* Responsive SmartArt Quick Bar (Mobile, Tablet & Quick Desktop Actions) */}

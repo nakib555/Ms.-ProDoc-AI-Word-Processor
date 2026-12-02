@@ -20,20 +20,29 @@ export const MiniToolbar: React.FC = () => {
   const highlightTriggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number; maxHeight: string } | null>(null);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   const updatePopoverCoords = useCallback(() => {
-    if (!openColorMenu) return;
+    if (!openColorMenu || isMobile) return;
     const trigger = openColorMenu === 'font' ? fontTriggerRef.current : highlightTriggerRef.current;
     if (!trigger) return;
     const computed = computeAnchoredPopover(trigger.getBoundingClientRect(), popoverRef.current, {
-      preferredWidth: openColorMenu === 'font' ? 236 : 228,
-      fallbackHeight: 280,
-      idealMaxHeight: 360,
+      preferredWidth: 256,
+      fallbackHeight: 340,
+      idealMaxHeight: 420,
       margin: 8,
       gap: 6,
     });
     setPopoverCoords({ top: computed.top, left: computed.left, maxHeight: computed.maxHeight });
-  }, [openColorMenu]);
+  }, [openColorMenu, isMobile]);
 
   useLayoutEffect(() => {
     if (!openColorMenu) {
@@ -265,52 +274,115 @@ export const MiniToolbar: React.FC = () => {
       </BubbleMenu>
 
       {openColorMenu && createPortal(
-        <div
-          ref={popoverRef}
-          role="menu"
-          style={{
-            position: 'fixed',
-            top: popoverCoords?.top ?? -9999,
-            left: popoverCoords?.left ?? -9999,
-            maxHeight: popoverCoords?.maxHeight ?? '75dvh',
-            visibility: popoverCoords ? 'visible' : 'hidden',
-            zIndex: 9999,
-          }}
-          className="overflow-y-auto rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl"
-        >
-          {openColorMenu === 'font' ? (
-            <WordColorPicker
-              variant="font"
-              compact
-              title="Font Color"
-              currentColor={currentTextHex}
-              onSelectColor={(hex) => {
-                setFontColor(hex);
-                executeCommand('foreColor', hex);
-              }}
-              onClearColor={() => {
-                setFontColor('#000000');
-                executeCommand('foreColor', '#000000');
-              }}
-              onClose={() => setOpenColorMenu(null)}
-            />
-          ) : (
-            <WordColorPicker
-              variant="highlight"
-              compact
-              title="Text Highlight Color"
-              currentColor={currentHighlightHex}
-              onSelectColor={(hex) => {
-                setHighlightColor(hex);
-                executeCommand('hiliteColor', hex);
-              }}
-              onClearColor={() => {
-                executeCommand('hiliteColor', 'transparent');
-              }}
-              onClose={() => setOpenColorMenu(null)}
-            />
-          )}
-        </div>,
+        isMobile ? (
+          <div
+            className="fixed inset-0 z-[9999] bg-slate-950/45 backdrop-blur-[2px] flex items-end justify-center animate-in fade-in duration-150"
+            onClick={() => setOpenColorMenu(null)}
+          >
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={openColorMenu === 'font' ? 'Font Color' : 'Text Highlight Color'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-700 rounded-t-3xl shadow-2xl max-h-[82dvh] flex flex-col overflow-hidden pb-[calc(10px+env(safe-area-inset-bottom))]"
+            >
+              <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mt-2.5 mb-1 shrink-0" />
+              <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100 dark:border-slate-800 shrink-0">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {openColorMenu === 'font' ? 'Font Color' : 'Text Highlight Color'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenColorMenu(null)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="overflow-y-auto overscroll-contain p-1">
+                {openColorMenu === 'font' ? (
+                  <WordColorPicker
+                    variant="font"
+                    compact
+                    currentColor={currentTextHex}
+                    onSelectColor={(hex) => {
+                      setFontColor(hex);
+                      executeCommand('foreColor', hex);
+                    }}
+                    onClearColor={() => {
+                      setFontColor('#000000');
+                      executeCommand('foreColor', '#000000');
+                    }}
+                    onClose={() => setOpenColorMenu(null)}
+                  />
+                ) : (
+                  <WordColorPicker
+                    variant="highlight"
+                    compact
+                    currentColor={currentHighlightHex}
+                    onSelectColor={(hex) => {
+                      setHighlightColor(hex);
+                      executeCommand('hiliteColor', hex);
+                    }}
+                    onClearColor={() => {
+                      executeCommand('hiliteColor', 'transparent');
+                    }}
+                    onClose={() => setOpenColorMenu(null)}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            ref={popoverRef}
+            role="menu"
+            style={{
+              position: 'fixed',
+              top: popoverCoords?.top ?? -9999,
+              left: popoverCoords?.left ?? -9999,
+              maxHeight: popoverCoords?.maxHeight ?? '75dvh',
+              visibility: popoverCoords ? 'visible' : 'hidden',
+              zIndex: 9999,
+            }}
+            className="overflow-y-auto rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl"
+          >
+            {openColorMenu === 'font' ? (
+              <WordColorPicker
+                variant="font"
+                compact
+                title="Font Color"
+                currentColor={currentTextHex}
+                onSelectColor={(hex) => {
+                  setFontColor(hex);
+                  executeCommand('foreColor', hex);
+                }}
+                onClearColor={() => {
+                  setFontColor('#000000');
+                  executeCommand('foreColor', '#000000');
+                }}
+                onClose={() => setOpenColorMenu(null)}
+              />
+            ) : (
+              <WordColorPicker
+                variant="highlight"
+                compact
+                title="Text Highlight Color"
+                currentColor={currentHighlightHex}
+                onSelectColor={(hex) => {
+                  setHighlightColor(hex);
+                  executeCommand('hiliteColor', hex);
+                }}
+                onClearColor={() => {
+                  executeCommand('hiliteColor', 'transparent');
+                }}
+                onClose={() => setOpenColorMenu(null)}
+              />
+            )}
+          </div>
+        ),
         document.body
       )}
     </>

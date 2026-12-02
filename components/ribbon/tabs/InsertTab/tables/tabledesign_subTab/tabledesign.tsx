@@ -377,7 +377,7 @@ export const TableDesignTab: React.FC = () => {
               activeMenu={openMenu}
               triggerElement={triggerEl}
               closeMenu={closeTableMenu}
-              width={258}
+              width={280}
               title="Cell Shading"
             >
               <WordColorPicker
@@ -499,7 +499,7 @@ export const TableDesignTab: React.FC = () => {
                   activeMenu={openMenu}
                   triggerElement={triggerEl}
                   closeMenu={closeTableMenu}
-                  width={258}
+                  width={280}
                   title="Pen Color"
                 >
                   <WordColorPicker

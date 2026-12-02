@@ -64,7 +64,7 @@ export const BordersShadingTools: React.FC = () => {
         triggerElement={triggerElement}
         menuPos={menuPos}
         closeMenu={closeMenu}
-        width={258}
+        width={280}
         title="Paragraph Shading"
       >
         <WordColorPicker

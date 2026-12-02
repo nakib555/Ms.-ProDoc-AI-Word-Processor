@@ -330,7 +330,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ position = 'bottom' }) => {
                       className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-medium transition-all active:scale-95 shrink-0 ${isTableResizerEnabled ? 'bg-blue-500/20 text-blue-600 dark:text-blue-400' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600'}`}
                     >
                       {isTableResizerEnabled ? <Lock size={12} /> : <Unlock size={12} />}
-                      Lock Table Resize
+                      {isTableResizerEnabled ? 'Table Resize Locked' : 'Lock Table Resize'}
                     </button>
                   </div>,
                 document.body
